@@ -1,29 +1,22 @@
-import '/components/modal_con_encabezado_fijo.dart';
-import '/backend/supabase/supabase.dart';
-import '/components/responsive_layout_rows.dart';
-import '/flutter_flow/flutter_flow_drop_down.dart';
-import '/flutter_flow/flutter_flow_theme.dart';
-import '/flutter_flow/flutter_flow_util.dart';
-import '/flutter_flow/flutter_flow_widgets.dart';
-import '/flutter_flow/form_field_controller.dart';
-import '/flutter_flow/upload_data.dart';
-import 'dart:ui';
 import 'package:flutter/material.dart';
-import '/components/hulp_input_decoration.dart';
-import '/components/hulp_modal_actions.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:provider/provider.dart';
+
+import '/backend/supabase/supabase.dart';
+import '/components/detalle_subcategoria_widget.dart';
+import '/components/formulario_subcategoria_layout.dart';
+import '/components/subcategoria_imagen_upload.dart';
+import '/flutter_flow/flutter_flow_util.dart';
 import 'editar_subcategoria_model.dart';
+
 export 'editar_subcategoria_model.dart';
 
 class EditarSubcategoriaWidget extends StatefulWidget {
   const EditarSubcategoriaWidget({
     super.key,
     required this.subcategoriaid,
-    bool? ver,
+    this.ver = false,
     required this.categoriaId,
     this.onGuardado,
-  }) : this.ver = ver ?? false;
+  });
 
   final VwResumenSubcategoriasRow? subcategoriaid;
   final bool ver;
@@ -37,668 +30,113 @@ class EditarSubcategoriaWidget extends StatefulWidget {
 
 class _EditarSubcategoriaWidgetState extends State<EditarSubcategoriaWidget> {
   late EditarSubcategoriaModel _model;
-
-  @override
-  void setState(VoidCallback callback) {
-    super.setState(callback);
-    _model.onUpdate();
-  }
+  bool _guardando = false;
 
   @override
   void initState() {
     super.initState();
     _model = createModel(context, () => EditarSubcategoriaModel());
-
     _model.textController1 ??=
-        TextEditingController(text: widget!.subcategoriaid?.nombre);
+        TextEditingController(text: widget.subcategoriaid?.nombre);
     _model.textFieldFocusNode ??= FocusNode();
-
     _model.descripcionTextController ??=
-        TextEditingController(text: widget!.subcategoriaid?.descripcion);
+        TextEditingController(text: widget.subcategoriaid?.descripcion);
     _model.descripcionFocusNode ??= FocusNode();
-
-    WidgetsBinding.instance.addPostFrameCallback((_) => safeSetState(() {}));
+    final estado = widget.subcategoriaid?.estado?.toLowerCase();
+    _model.dropDownValue = estado == 'inactivo' ? 'inactivo' : 'activo';
   }
 
   @override
   void dispose() {
     _model.maybeDispose();
-
     super.dispose();
+  }
+
+  Future<void> _seleccionarImagen() async {
+    setState(() => _model.isDataUploading_subirfotoedit = true);
+    try {
+      final imagen = await subirImagenSubcategoria(context);
+      if (!mounted || imagen == null) return;
+      setState(() {
+        _model.uploadedLocalFile_subirfotoedit = imagen.file;
+        _model.uploadedFileUrl_subirfotoedit = imagen.url;
+      });
+    } catch (_) {
+      if (mounted) _mostrarError('No se pudo subir la imagen.');
+    } finally {
+      if (mounted) {
+        setState(() => _model.isDataUploading_subirfotoedit = false);
+      }
+    }
+  }
+
+  Future<void> _guardar() async {
+    if (_guardando || !(_model.formKey.currentState?.validate() ?? false)) {
+      return;
+    }
+    final id = widget.subcategoriaid?.id;
+    if (id == null) {
+      _mostrarError('No se encontró la subcategoría.');
+      return;
+    }
+    setState(() => _guardando = true);
+    try {
+      await SubcategoriasTable().update(
+        data: {
+          'nombre': _model.textController1!.text.trim(),
+          'estado': _model.dropDownValue,
+          'descripcion': _model.descripcionTextController!.text.trim(),
+          if (_model.uploadedFileUrl_subirfotoedit.isNotEmpty)
+            'imagen_url': _model.uploadedFileUrl_subirfotoedit,
+        },
+        matchingRows: (rows) => rows.eq('id', id),
+      );
+      if (!mounted) return;
+      widget.onGuardado?.call();
+      Navigator.of(context).pop();
+    } catch (_) {
+      if (mounted) _mostrarError('No se pudo guardar la subcategoría.');
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  void _mostrarError(String mensaje) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(mensaje)),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: AlignmentDirectional(0.0, 0.0),
-      child: Container(
-        constraints: BoxConstraints(
-          maxWidth: 620.0,
-          maxHeight: MediaQuery.sizeOf(context).height * 0.9,
-        ),
-        decoration: BoxDecoration(
-          color: FlutterFlowTheme.of(context).secondaryBackground,
-          borderRadius: BorderRadius.circular(20.0),
-        ),
-        child: Form(
-          key: _model.formKey,
-          autovalidateMode: AutovalidateMode.disabled,
-          child: Padding(
-            padding: EdgeInsets.all(
-                MediaQuery.sizeOf(context).width < 600.0 ? 16.0 : 24.0),
-            child: ModalConEncabezadoFijo(
-              encabezado: EncabezadoModal(
-                titulo: Text(
-                  widget!.ver ? 'Ver subcategoría' : 'Editar subcategoría',
-                  textAlign: TextAlign.center,
-                  style: FlutterFlowTheme.of(context).bodyMedium.override(
-                        font: GoogleFonts.inter(
-                          fontWeight: FontWeight.w500,
-                          fontStyle:
-                              FlutterFlowTheme.of(context).bodyMedium.fontStyle,
-                        ),
-                        fontSize: 22.0,
-                        letterSpacing: 0.0,
-                        fontWeight: FontWeight.w500,
-                        fontStyle:
-                            FlutterFlowTheme.of(context).bodyMedium.fontStyle,
-                      ),
-                ),
-              ),
-              fijarPie: true,
-              cuerpo: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Padding(
-                    padding:
-                        EdgeInsetsDirectional.fromSTEB(0.0, 24.0, 0.0, 0.0),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.max,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Nombre de la subcategoría',
-                          style:
-                              FlutterFlowTheme.of(context).bodyMedium.override(
-                                    font: GoogleFonts.inter(
-                                      fontWeight: FontWeight.w500,
-                                      fontStyle: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .fontStyle,
-                                    ),
-                                    fontSize: 16.0,
-                                    letterSpacing: 0.0,
-                                    fontWeight: FontWeight.w500,
-                                    fontStyle: FlutterFlowTheme.of(context)
-                                        .bodyMedium
-                                        .fontStyle,
-                                  ),
-                        ),
-                        Container(
-                          width: double.infinity,
-                          child: TextFormField(
-                            controller: _model.textController1,
-                            focusNode: _model.textFieldFocusNode,
-                            autofocus: false,
-                            readOnly: widget!.ver,
-                            obscureText: false,
-                            decoration: decorarInputHulp(
-                              context,
-                              InputDecoration(
-                                isDense: true,
-                                labelStyle: FlutterFlowTheme.of(context)
-                                    .labelMedium
-                                    .override(
-                                      font: GoogleFonts.inter(
-                                        fontWeight: FlutterFlowTheme.of(context)
-                                            .labelMedium
-                                            .fontWeight,
-                                        fontStyle: FlutterFlowTheme.of(context)
-                                            .labelMedium
-                                            .fontStyle,
-                                      ),
-                                      letterSpacing: 0.0,
-                                      fontWeight: FlutterFlowTheme.of(context)
-                                          .labelMedium
-                                          .fontWeight,
-                                      fontStyle: FlutterFlowTheme.of(context)
-                                          .labelMedium
-                                          .fontStyle,
-                                    ),
-                                hintText: 'Nombre de la subcategoría',
-                                hintStyle: FlutterFlowTheme.of(context)
-                                    .labelMedium
-                                    .override(
-                                      font: GoogleFonts.inter(
-                                        fontWeight: FlutterFlowTheme.of(context)
-                                            .labelMedium
-                                            .fontWeight,
-                                        fontStyle: FlutterFlowTheme.of(context)
-                                            .labelMedium
-                                            .fontStyle,
-                                      ),
-                                      color: Color(0xFF8A8A8A),
-                                      fontSize: 16.0,
-                                      letterSpacing: 0.0,
-                                      fontWeight: FlutterFlowTheme.of(context)
-                                          .labelMedium
-                                          .fontWeight,
-                                      fontStyle: FlutterFlowTheme.of(context)
-                                          .labelMedium
-                                          .fontStyle,
-                                    ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderSide: BorderSide(
-                                    color:
-                                        FlutterFlowTheme.of(context).alternate,
-                                    width: 0.5,
-                                  ),
-                                  borderRadius: BorderRadius.circular(8.0),
-                                ),
-                                focusedBorder: OutlineInputBorder(
-                                  borderSide: BorderSide(
-                                    color:
-                                        FlutterFlowTheme.of(context).alternate,
-                                    width: 0.5,
-                                  ),
-                                  borderRadius: BorderRadius.circular(8.0),
-                                ),
-                                errorBorder: OutlineInputBorder(
-                                  borderSide: BorderSide(
-                                    color: FlutterFlowTheme.of(context).error,
-                                    width: 0.5,
-                                  ),
-                                  borderRadius: BorderRadius.circular(8.0),
-                                ),
-                                focusedErrorBorder: OutlineInputBorder(
-                                  borderSide: BorderSide(
-                                    color: FlutterFlowTheme.of(context).error,
-                                    width: 0.5,
-                                  ),
-                                  borderRadius: BorderRadius.circular(8.0),
-                                ),
-                                filled: true,
-                                fillColor: Color(0xFFFBFAF9),
-                              ),
-                              etiqueta: 'Subcategoría',
-                              soloLectura: widget!.ver,
-                            ),
-                            style: FlutterFlowTheme.of(context)
-                                .bodyMedium
-                                .override(
-                                  font: GoogleFonts.inter(
-                                    fontWeight: FlutterFlowTheme.of(context)
-                                        .bodyMedium
-                                        .fontWeight,
-                                    fontStyle: FlutterFlowTheme.of(context)
-                                        .bodyMedium
-                                        .fontStyle,
-                                  ),
-                                  letterSpacing: 0.0,
-                                  fontWeight: FlutterFlowTheme.of(context)
-                                      .bodyMedium
-                                      .fontWeight,
-                                  fontStyle: FlutterFlowTheme.of(context)
-                                      .bodyMedium
-                                      .fontStyle,
-                                ),
-                            cursorColor:
-                                FlutterFlowTheme.of(context).primaryText,
-                            validator: _model.textController1Validator
-                                .asValidator(context),
-                          ),
-                        ),
-                      ].divide(SizedBox(height: 8.0)),
-                    ),
-                  ),
-                  Padding(
-                    padding:
-                        EdgeInsetsDirectional.fromSTEB(0.0, 32.0, 0.0, 32.0),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.max,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Imágen principal (400px x 400px)',
-                          style:
-                              FlutterFlowTheme.of(context).bodyMedium.override(
-                                    font: GoogleFonts.inter(
-                                      fontWeight: FontWeight.w500,
-                                      fontStyle: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .fontStyle,
-                                    ),
-                                    fontSize: 16.0,
-                                    letterSpacing: 0.0,
-                                    fontWeight: FontWeight.w500,
-                                    fontStyle: FlutterFlowTheme.of(context)
-                                        .bodyMedium
-                                        .fontStyle,
-                                  ),
-                        ),
-                        Padding(
-                          padding: EdgeInsetsDirectional.fromSTEB(
-                              0.0, 16.0, 0.0, 0.0),
-                          child: InkWell(
-                            splashColor: Colors.transparent,
-                            focusColor: Colors.transparent,
-                            hoverColor: Colors.transparent,
-                            highlightColor: Colors.transparent,
-                            onTap: () async {
-                              if (widget!.ver == false) {
-                                final selectedMedia =
-                                    await selectMediaWithSourceBottomSheet(
-                                  context: context,
-                                  storageFolderPath: 'subcategorias',
-                                  allowPhoto: true,
-                                );
-                                if (selectedMedia != null &&
-                                    selectedMedia.every((m) =>
-                                        validateFileFormat(
-                                            m.storagePath, context))) {
-                                  safeSetState(() => _model
-                                      .isDataUploading_subirfotoedit = true);
-                                  var selectedUploadedFiles =
-                                      <FFUploadedFile>[];
-
-                                  var downloadUrls = <String>[];
-                                  try {
-                                    selectedUploadedFiles = selectedMedia
-                                        .map((m) => FFUploadedFile(
-                                              name:
-                                                  m.storagePath.split('/').last,
-                                              bytes: m.bytes,
-                                              height: m.dimensions?.height,
-                                              width: m.dimensions?.width,
-                                              blurHash: m.blurHash,
-                                              originalFilename:
-                                                  m.originalFilename,
-                                            ))
-                                        .toList();
-
-                                    downloadUrls =
-                                        await uploadSupabaseStorageFiles(
-                                      bucketName: 'archivos',
-                                      selectedFiles: selectedMedia,
-                                    );
-                                  } finally {
-                                    _model.isDataUploading_subirfotoedit =
-                                        false;
-                                  }
-                                  if (selectedUploadedFiles.length ==
-                                          selectedMedia.length &&
-                                      downloadUrls.length ==
-                                          selectedMedia.length) {
-                                    safeSetState(() {
-                                      _model.uploadedLocalFile_subirfotoedit =
-                                          selectedUploadedFiles.first;
-                                      _model.uploadedFileUrl_subirfotoedit =
-                                          downloadUrls.first;
-                                    });
-                                  } else {
-                                    safeSetState(() {});
-                                    return;
-                                  }
-                                }
-                              }
-                            },
-                            child: Container(
-                              width: 230.0,
-                              height: 230.0,
-                              decoration: BoxDecoration(
-                                color: FlutterFlowTheme.of(context)
-                                    .secondaryBackground,
-                                borderRadius: BorderRadius.circular(12.0),
-                                border: Border.all(
-                                  color: FlutterFlowTheme.of(context)
-                                      .secondaryText,
-                                  width: 0.5,
-                                ),
-                              ),
-                              child: Padding(
-                                padding: EdgeInsets.all(24.0),
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(8.0),
-                                  child: Image.network(
-                                    _model.uploadedFileUrl_subirfotoedit !=
-                                                null &&
-                                            _model.uploadedFileUrl_subirfotoedit !=
-                                                ''
-                                        ? _model.uploadedFileUrl_subirfotoedit
-                                        : widget!.subcategoriaid!.imagenUrl!,
-                                    width: 200.0,
-                                    height: 200.0,
-                                    fit: BoxFit.cover,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Column(
-                    mainAxisSize: MainAxisSize.max,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Descripción (Max 100 caracteres)',
-                        style: FlutterFlowTheme.of(context).bodyMedium.override(
-                              font: GoogleFonts.inter(
-                                fontWeight: FontWeight.w500,
-                                fontStyle: FlutterFlowTheme.of(context)
-                                    .bodyMedium
-                                    .fontStyle,
-                              ),
-                              fontSize: 16.0,
-                              letterSpacing: 0.0,
-                              fontWeight: FontWeight.w500,
-                              fontStyle: FlutterFlowTheme.of(context)
-                                  .bodyMedium
-                                  .fontStyle,
-                            ),
-                      ),
-                      Container(
-                        width: double.infinity,
-                        child: TextFormField(
-                          controller: _model.descripcionTextController,
-                          focusNode: _model.descripcionFocusNode,
-                          autofocus: false,
-                          readOnly: widget!.ver,
-                          obscureText: false,
-                          decoration: decorarInputHulp(
-                            context,
-                            InputDecoration(
-                              isDense: true,
-                              labelStyle: FlutterFlowTheme.of(context)
-                                  .labelMedium
-                                  .override(
-                                    font: GoogleFonts.inter(
-                                      fontWeight: FlutterFlowTheme.of(context)
-                                          .labelMedium
-                                          .fontWeight,
-                                      fontStyle: FlutterFlowTheme.of(context)
-                                          .labelMedium
-                                          .fontStyle,
-                                    ),
-                                    letterSpacing: 0.0,
-                                    fontWeight: FlutterFlowTheme.of(context)
-                                        .labelMedium
-                                        .fontWeight,
-                                    fontStyle: FlutterFlowTheme.of(context)
-                                        .labelMedium
-                                        .fontStyle,
-                                  ),
-                              hintText: 'Digite la descripción',
-                              hintStyle: FlutterFlowTheme.of(context)
-                                  .labelMedium
-                                  .override(
-                                    font: GoogleFonts.inter(
-                                      fontWeight: FlutterFlowTheme.of(context)
-                                          .labelMedium
-                                          .fontWeight,
-                                      fontStyle: FlutterFlowTheme.of(context)
-                                          .labelMedium
-                                          .fontStyle,
-                                    ),
-                                    color: Color(0xFF8A8A8A),
-                                    fontSize: 16.0,
-                                    letterSpacing: 0.0,
-                                    fontWeight: FlutterFlowTheme.of(context)
-                                        .labelMedium
-                                        .fontWeight,
-                                    fontStyle: FlutterFlowTheme.of(context)
-                                        .labelMedium
-                                        .fontStyle,
-                                  ),
-                              enabledBorder: OutlineInputBorder(
-                                borderSide: BorderSide(
-                                  color: FlutterFlowTheme.of(context).alternate,
-                                  width: 0.5,
-                                ),
-                                borderRadius: BorderRadius.circular(8.0),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderSide: BorderSide(
-                                  color: FlutterFlowTheme.of(context).alternate,
-                                  width: 0.5,
-                                ),
-                                borderRadius: BorderRadius.circular(8.0),
-                              ),
-                              errorBorder: OutlineInputBorder(
-                                borderSide: BorderSide(
-                                  color: FlutterFlowTheme.of(context).error,
-                                  width: 0.5,
-                                ),
-                                borderRadius: BorderRadius.circular(8.0),
-                              ),
-                              focusedErrorBorder: OutlineInputBorder(
-                                borderSide: BorderSide(
-                                  color: FlutterFlowTheme.of(context).error,
-                                  width: 0.5,
-                                ),
-                                borderRadius: BorderRadius.circular(8.0),
-                              ),
-                              filled: true,
-                              fillColor: Color(0xFFFBFAF9),
-                            ),
-                            etiqueta: 'Descripción',
-                            soloLectura: widget!.ver,
-                          ),
-                          style:
-                              FlutterFlowTheme.of(context).bodyMedium.override(
-                                    font: GoogleFonts.inter(
-                                      fontWeight: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .fontWeight,
-                                      fontStyle: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .fontStyle,
-                                    ),
-                                    letterSpacing: 0.0,
-                                    fontWeight: FlutterFlowTheme.of(context)
-                                        .bodyMedium
-                                        .fontWeight,
-                                    fontStyle: FlutterFlowTheme.of(context)
-                                        .bodyMedium
-                                        .fontStyle,
-                                  ),
-                          maxLines: null,
-                          minLines: 2,
-                          cursorColor: FlutterFlowTheme.of(context).primaryText,
-                          validator: _model.descripcionTextControllerValidator
-                              .asValidator(context),
-                        ),
-                      ),
-                    ].divide(SizedBox(height: 8.0)),
-                  ),
-                  ResponsiveFormRow(
-                    mainAxisSize: MainAxisSize.max,
-                    children: [
-                      Flexible(
-                        child: Padding(
-                          padding: EdgeInsetsDirectional.fromSTEB(
-                              0.0, 16.0, 0.0, 0.0),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.max,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Estado',
-                                style: FlutterFlowTheme.of(context)
-                                    .bodyMedium
-                                    .override(
-                                      font: GoogleFonts.inter(
-                                        fontWeight: FontWeight.w500,
-                                        fontStyle: FlutterFlowTheme.of(context)
-                                            .bodyMedium
-                                            .fontStyle,
-                                      ),
-                                      fontSize: 16.0,
-                                      letterSpacing: 0.0,
-                                      fontWeight: FontWeight.w500,
-                                      fontStyle: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .fontStyle,
-                                    ),
-                              ),
-                              FlutterFlowDropDown<String>(
-                                controller: _model.dropDownValueController ??=
-                                    FormFieldController<String>(
-                                  _model.dropDownValue ??=
-                                      widget!.subcategoriaid?.estado,
-                                ),
-                                options: ['activo', 'inactivo'],
-                                onChanged: (val) => safeSetState(
-                                    () => _model.dropDownValue = val),
-                                width: double.infinity,
-                                height: 48.0,
-                                textStyle: FlutterFlowTheme.of(context)
-                                    .bodyMedium
-                                    .override(
-                                      font: GoogleFonts.inter(
-                                        fontWeight: FlutterFlowTheme.of(context)
-                                            .bodyMedium
-                                            .fontWeight,
-                                        fontStyle: FlutterFlowTheme.of(context)
-                                            .bodyMedium
-                                            .fontStyle,
-                                      ),
-                                      color: Color(0xFF8A8A8A),
-                                      fontSize: 16.0,
-                                      letterSpacing: 0.0,
-                                      fontWeight: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .fontWeight,
-                                      fontStyle: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .fontStyle,
-                                    ),
-                                hintText: 'Seleccione el estado',
-                                icon: Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  color: FlutterFlowTheme.of(context)
-                                      .secondaryText,
-                                  size: 24.0,
-                                ),
-                                fillColor: Color(0xFFFBFAF9),
-                                elevation: 0.0,
-                                borderColor:
-                                    FlutterFlowTheme.of(context).alternate,
-                                borderWidth: 0.5,
-                                borderRadius: 8.0,
-                                margin: EdgeInsetsDirectional.fromSTEB(
-                                    12.0, 0.0, 12.0, 0.0),
-                                hidesUnderline: true,
-                                disabled: widget!.ver,
-                                isOverButton: false,
-                                isSearchable: false,
-                                isMultiSelect: false,
-                              ),
-                            ].divide(SizedBox(height: 8.0)),
-                          ),
-                        ),
-                      ),
-                    ].divide(SizedBox(width: 16.0)),
-                  ),
-                  Align(
-                    key: modalFixedFooterKey,
-                    alignment: AlignmentDirectional(1.0, 0.0),
-                    child: Padding(
-                      padding:
-                          EdgeInsetsDirectional.fromSTEB(0.0, 0.0, 0.0, 0.0),
-                      child: hulpModalActionRow(context: context, actions: [
-                        if (widget!.ver)
-                          hulpModalCloseButton(
-                            text: 'Cerrar',
-                            onPressed: () => Navigator.pop(context),
-                          ),
-                        if (!widget!.ver)
-                          hulpModalCloseButton(
-                            text: 'Cancelar',
-                            onPressed: () => Navigator.pop(context),
-                          ),
-                        if (!widget!.ver)
-                          FFButtonWidget(
-                            onPressed: () async {
-                              if (!widget!.ver) {
-                                if (_model.formKey.currentState == null ||
-                                    !_model.formKey.currentState!.validate()) {
-                                  return;
-                                }
-                                final navigator = Navigator.of(context);
-                                final ruta = ModalRoute.of(context);
-                                final onGuardado = widget.onGuardado;
-
-                                await SubcategoriasTable().update(
-                                  data: {
-                                    'nombre': _model.textController1.text,
-                                    'estado': _model.dropDownValue,
-                                    'descripcion':
-                                        _model.descripcionTextController.text,
-                                    'imagen_url':
-                                        _model.uploadedFileUrl_subirfotoedit,
-                                  },
-                                  matchingRows: (rows) => rows.eqOrNull(
-                                    'id',
-                                    widget!.subcategoriaid?.id,
-                                  ),
-                                );
-                                if (navigator.mounted && ruta?.isCurrent == true) {
-                                  navigator.pop();
-                                }
-                                onGuardado?.call();
-                              } else {
-                                Navigator.pop(context);
-                              }
-                            },
-                            text: valueOrDefault<String>(
-                              widget!.ver ? 'Cerrar' : 'Guardar edicion',
-                              'Cerrar',
-                            ),
-                            options: FFButtonOptions(
-                              height: 48.0,
-                              padding: EdgeInsetsDirectional.fromSTEB(
-                                  32.0, 0.0, 32.0, 0.0),
-                              iconPadding: EdgeInsetsDirectional.fromSTEB(
-                                  0.0, 0.0, 0.0, 0.0),
-                              color: FlutterFlowTheme.of(context).primary,
-                              textStyle: FlutterFlowTheme.of(context)
-                                  .titleSmall
-                                  .override(
-                                    font: GoogleFonts.interTight(
-                                      fontWeight: FontWeight.w500,
-                                      fontStyle: FlutterFlowTheme.of(context)
-                                          .titleSmall
-                                          .fontStyle,
-                                    ),
-                                    color: Colors.white,
-                                    letterSpacing: 0.0,
-                                    fontWeight: FontWeight.w500,
-                                    fontStyle: FlutterFlowTheme.of(context)
-                                        .titleSmall
-                                        .fontStyle,
-                                  ),
-                              elevation: 0.0,
-                              borderSide: BorderSide(
-                                color:
-                                    FlutterFlowTheme.of(context).secondaryText,
-                                width: 1.0,
-                              ),
-                              borderRadius: BorderRadius.circular(8.0),
-                            ),
-                          ),
-                      ]),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
+    if (widget.ver && widget.subcategoriaid != null) {
+      return DetalleSubcategoriaWidget(
+        subcategoria: widget.subcategoriaid!,
+        categoria: widget.categoriaId,
+      );
+    }
+    return FormularioSubcategoriaLayout(
+      titulo: 'Editar subcategoría',
+      categoria: widget.categoriaId?.nombre ?? 'Categoría',
+      rutaActual: widget.subcategoriaid?.nombre ?? 'Subcategoría',
+      formKey: _model.formKey,
+      nombreController: _model.textController1!,
+      descripcionController: _model.descripcionTextController!,
+      nombreFocusNode: _model.textFieldFocusNode,
+      descripcionFocusNode: _model.descripcionFocusNode,
+      nombreValidator: (value) => value == null || value.trim().isEmpty
+          ? 'El nombre de la subcategoría es obligatorio'
+          : null,
+      estado: _model.dropDownValue!,
+      onEstadoChanged: (value) => setState(() => _model.dropDownValue = value),
+      imagenUrl: _model.uploadedFileUrl_subirfotoedit.isNotEmpty
+          ? _model.uploadedFileUrl_subirfotoedit
+          : widget.subcategoriaid?.imagenUrl,
+      onSeleccionarImagen: _seleccionarImagen,
+      subiendoImagen: _model.isDataUploading_subirfotoedit,
+      guardando: _guardando,
+      onGuardar: _guardar,
+      textoGuardar: 'Guardar cambios',
     );
   }
 }

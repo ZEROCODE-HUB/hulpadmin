@@ -32,6 +32,7 @@ import '/flutter_flow/ubicacion_helpers.dart';
 import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'solicitud_facturacion_widgets.dart';
 import '/components/hulp_input_decoration.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -55,6 +56,7 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
   late EdicionSolicitudModel _model;
   final _contactosGuardados = <String, ContactoClienteEditado>{};
   final _finanzasKey = GlobalKey<SolicitudFinanzasFormState>();
+  bool? _feHistorico;
   ({String id, double precio})? _servicioSeleccionado;
   final _tabSeleccionado = ValueNotifier<int>(0);
   final _datosScroll = ScrollController(keepScrollOffset: false);
@@ -225,6 +227,7 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                                         servicioSeleccionado:
                                             _servicioSeleccionado,
                                         solicitudId: solicitud.solicitudId,
+                                        clienteId: solicitud.usuarioId,
                                       )
                                     : Column(
                                         crossAxisAlignment:
@@ -235,6 +238,8 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                                           _buildPreciosAdicionalesSection(
                                             context,
                                           ),
+                                          const SizedBox(height: 16),
+                                          _buildFeHistorico(context, solicitud),
                                         ],
                                       ),
                               ),
@@ -352,6 +357,8 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
       EncabezadoSolicitudWidget(
           titulo: 'Editar solicitud',
           ticket: solicitud.ticket,
+          facturado: solicitud.facturadoEn != null,
+          requiereFe: solicitud.requiereFe == true,
           estado: solicitud.estadoSolicitud,
           onEstado: (anchorContext) async {
             await mostrarMenuEstadoSolicitud(
@@ -580,6 +587,7 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                 context,
                 value: tipo,
                 opciones: tiposAsignacionSprint4.entries
+                    .where((opcion) => opcion.key != 'sin_asignar')
                     .where((opcion) =>
                         pendiente ||
                         opcion.key == tipoGuardado ||
@@ -1408,13 +1416,20 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
             'publicacion_id': solicitud.getField<String>('publicacion_id'),
           },
         });
-      } else if (tipo != null) {
+      } else if (tipo != null ||
+          (_feHistorico != null && _feHistorico != solicitud.requiereFe)) {
         await SupaFlow.client.functions.invoke('solicitudes-finanzas', body: {
           'accion': 'guardar',
           'id': widget.solicitudId,
           'revision': null,
           'datos': datos,
-          'entradas': null,
+          'entradas':
+              _feHistorico == null || _feHistorico == solicitud.requiereFe
+                  ? null
+                  : {
+                      'requiere_fe': _feHistorico,
+                      'requiere_fe_anterior': solicitud.requiereFe
+                    },
           'tipo_asignacion': tipo,
           'profesional_id': proveedor,
           'publicacion_id': solicitud.getField<String>('publicacion_id'),
@@ -1459,6 +1474,37 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
       );
     }
   }
+
+  Widget _buildFeHistorico(
+    BuildContext context,
+    VwSolicitudesServiciosCompletaRow solicitud,
+  ) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Requiere FE', style: FlutterFlowTheme.of(context).bodyMedium),
+        const SizedBox(height: 8),
+        SizedBox(
+          width: 220,
+          child: DropdownButtonFormField<bool>(
+            initialValue: _feHistorico ?? solicitud.requiereFe,
+            isExpanded: true,
+            icon: const Icon(Icons.keyboard_arrow_down_rounded),
+            hint: const Text('Sin definir'),
+            decoration: _inputDecoration(context, 'Requiere FE'),
+            items: const [
+              DropdownMenuItem(value: true, child: Text('Sí')),
+              DropdownMenuItem(value: false, child: Text('No')),
+            ],
+            onChanged: (valor) => setState(() => _feHistorico = valor),
+          ),
+        ),
+        if (solicitud.solicitudId != null)
+          TextButton(
+            onPressed: () => mostrarDatosFe(context,
+                solicitudId: solicitud.solicitudId,
+                clienteId: solicitud.usuarioId),
+            child: const Text('Ver datos de facturación'),
+          ),
+      ]);
 
   Widget _buildLegacy(BuildContext context) {
     return Align(

@@ -48,11 +48,16 @@ void main() {
     ));
 
     expect(find.text(nombre), findsOneWidget);
-    expect(find.byTooltip(nombre), findsOneWidget);
+    expect(
+      find.byWidgetPredicate(
+          (widget) => widget is Semantics && widget.properties.tooltip == nombre),
+      findsOneWidget,
+    );
     await tester.longPress(find.byType(NombreClienteText));
     await tester.pumpAndSettle();
     expect(find.text(nombre), findsNWidgets(2));
     expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('al recibir otro nombre no conserva la identidad anterior',

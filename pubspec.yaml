@@ -47,6 +47,7 @@ dependencies:
   easy_debounce: 2.0.1
   equatable: 2.0.7
   file_picker: 10.1.9
+  archive: 3.6.1
   file_saver: 0.2.14
   fl_chart: 0.63.0
   flutter_animate: 4.5.0

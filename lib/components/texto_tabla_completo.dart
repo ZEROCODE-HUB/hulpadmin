@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'tooltip_sin_bloquear_scroll.dart';
 
 /// Conserva el valor íntegro accesible sin desbordar las filas de una tabla.
 class TextoTablaCompleto extends StatelessWidget {
@@ -15,7 +16,7 @@ class TextoTablaCompleto extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
+    return TooltipSinBloquearScroll(
       message: texto,
       constraints: const BoxConstraints(maxWidth: 480.0),
       waitDuration: const Duration(milliseconds: 400),

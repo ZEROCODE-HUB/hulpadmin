@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '/flutter_flow/cliente_nombre_helpers.dart';
+import 'tooltip_sin_bloquear_scroll.dart';
 
 /// Conserva el nombre completo accesible incluso en las celdas estrechas.
 class NombreClienteText extends StatelessWidget {
@@ -15,7 +16,7 @@ class NombreClienteText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final visible = nombreClienteVisible(nombre);
-    return Tooltip(
+    return TooltipSinBloquearScroll(
       message: visible,
       child: Text(
         visible,

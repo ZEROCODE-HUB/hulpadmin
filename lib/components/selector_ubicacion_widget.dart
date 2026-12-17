@@ -66,7 +66,7 @@ class _SelectorUbicacionWidgetState extends State<SelectorUbicacionWidget> {
   late final TextEditingController _controlador;
   late final PlacesService? _places;
   late final CentroCiudadController _centroCiudad;
-  final _contextosCiudad = <String, ({String nombre, String? departamento})>{};
+  final _nombresCiudad = <String, String>{};
   Coordenadas? _punto;
   String? _error;
   bool _avisoFueraDeColombia = false;
@@ -124,30 +124,19 @@ class _SelectorUbicacionWidgetState extends State<SelectorUbicacionWidget> {
 
   Future<Coordenadas?> _resolverCentroCiudad(String? id, String? nombre) async {
     final clave = '${id ?? ''}|${nombre ?? ''}';
-    var contexto = _contextosCiudad[clave];
-    if (contexto == null) {
+    var nombreEfectivo = _nombresCiudad[clave];
+    if (nombreEfectivo == null) {
       final ciudades = await CiudadesTable().queryRows(
         queryFn: (q) => (id?.isNotEmpty ?? false)
             ? q.eq('id', id!).limit(1)
             : q.eq('nombre', nombre!.trim()).limit(2),
       );
       if (ciudades.length > 1) return null;
-      final ciudad = ciudades.firstOrNull;
-      final nombreEfectivo = ciudad?.nombre ?? nombre?.trim() ?? '';
+      nombreEfectivo = ciudades.firstOrNull?.nombre ?? nombre?.trim() ?? '';
       if (nombreEfectivo.isEmpty) return null;
-      String? departamento;
-      final provinciaId = ciudad?.provinciaId;
-      if (provinciaId != null && provinciaId.isNotEmpty) {
-        final provincias = await ProvinciasTable().querySingleRow(
-          queryFn: (q) => q.eq('id', provinciaId),
-        );
-        departamento = provincias.firstOrNull?.nombre;
-      }
-      contexto = (nombre: nombreEfectivo, departamento: departamento);
-      _contextosCiudad[clave] = contexto;
+      _nombresCiudad[clave] = nombreEfectivo;
     }
-    return _places?.resolverCentroCiudad(contexto.nombre,
-        departamento: contexto.departamento);
+    return _places?.resolverCentroCiudad(nombreEfectivo);
   }
 
   void _fijar(Coordenadas? punto,

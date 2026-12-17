@@ -17,14 +17,12 @@ class SeleccionClienteDireccion {
 class BuscadorClienteDirecciones extends StatefulWidget {
   const BuscadorClienteDirecciones(
       {super.key,
-      required this.clientes,
       required this.onSeleccion,
-      this.usuarioId,
+      this.clienteSeleccionado,
       this.repository,
       this.quickAdd,
       this.ciudadInicial});
-  final List<UsuariosRow> clientes;
-  final String? usuarioId;
+  final UsuariosRow? clienteSeleccionado;
   final ValueChanged<SeleccionClienteDireccion> onSeleccion;
   final DireccionesClienteRepository? repository;
   final QuickAddClienteRepository? quickAdd;
@@ -48,8 +46,7 @@ class BuscadorClienteDireccionesState
   @override
   Widget build(BuildContext context) {
     final tema = FlutterFlowTheme.of(context);
-    final cliente =
-        widget.clientes.where((c) => c.id == widget.usuarioId).firstOrNull;
+    final cliente = widget.clienteSeleccionado;
     final nombre = cliente == null
         ? null
         : '${cliente.nombres ?? ''} ${cliente.apellidos ?? ''}'.trim();
@@ -89,6 +86,8 @@ class _ResultadosClienteDialog extends StatefulWidget {
 }
 
 class _BuscadorState extends State<_ResultadosClienteDialog> {
+  static const _tamanoPagina = 8;
+  static const _errorDirecciones = 'No se pudieron cargar las direcciones.';
   late final _repo = widget.config.repository ?? DireccionesClienteRepository();
   late final _texto = TextEditingController();
   final _foco = FocusNode();
@@ -99,7 +98,8 @@ class _BuscadorState extends State<_ResultadosClienteDialog> {
   Timer? _debounce;
   int _version = 0;
   bool _cargando = false;
-  bool _error = false;
+  String? _error;
+  bool _hayMas = false;
   bool _agregando = false;
 
   String _nombre(UsuariosRow c) =>
@@ -123,56 +123,66 @@ class _BuscadorState extends State<_ResultadosClienteDialog> {
   void _buscar(String texto, {bool inmediato = false}) {
     _debounce?.cancel();
     final version = ++_version;
-    final q = texto.trim().toLowerCase();
-    final digitos = q.replaceAll(RegExp(r'\D'), '');
-    final resultados = widget.config.clientes
-        .where((c) {
-          final busqueda =
-              '${_nombre(c)} ${c.telefono ?? ''} ${c.correoElectronico ?? ''}'
-                  .toLowerCase();
-          return busqueda.contains(q) ||
-              (digitos.isNotEmpty &&
-                  q.replaceAll(RegExp(r'[\d\s+()-]'), '').isEmpty &&
-                  (c.telefono ?? '')
-                      .replaceAll(RegExp(r'\D'), '')
-                      .contains(digitos));
-        })
-        .take(8)
-        .toList();
     setState(() {
-      _resultados = resultados;
+      _resultados = [];
       _direcciones = [];
-      _cargando = resultados.isNotEmpty;
-      _error = false;
+      _cargando = true;
+      _error = null;
+      _hayMas = false;
     });
-    Future<void> cargar() async {
-      if (resultados.isEmpty) return;
-      try {
-        final rows =
-            await _repo.cargarClientes(resultados.map((c) => c.id).toList());
-        final ciudades = await (_ciudadesRequest ??= _repo.ciudades());
-        if (!mounted || version != _version) return;
-        setState(() {
-          _direcciones = rows;
-          _ciudades = ciudades;
-          _cargando = false;
-        });
-      } catch (_) {
-        _ciudadesRequest = null;
-        if (mounted && version == _version) {
-          setState(() {
-            _error = true;
-            _cargando = false;
-          });
-        }
-      }
-    }
 
+    Future<void> cargar() => _cargarPagina(texto.trim(), version);
     if (inmediato) {
       unawaited(cargar());
     } else {
       _debounce = Timer(const Duration(milliseconds: 250), cargar);
     }
+  }
+
+  void _cargarMas() {
+    if (_cargando || !_hayMas) return;
+    final desde = _resultados.last;
+    setState(() {
+      _cargando = true;
+      _error = null;
+    });
+    unawaited(_cargarPagina(_texto.text.trim(), _version, desde: desde));
+  }
+
+  Future<void> _cargarPagina(String texto, int version,
+      {UsuariosRow? desde}) async {
+    var nuevos = <UsuariosRow>[];
+    var direcciones = <DireccionCliente>[];
+    var ciudades = _ciudades;
+    var hayMas = _hayMas;
+    String? error;
+    try {
+      final encontrados = await _repo.buscarClientes(texto, desde: desde);
+      if (!mounted || version != _version) return;
+      nuevos = encontrados.take(_tamanoPagina).toList();
+      hayMas = encontrados.length > _tamanoPagina;
+      if (nuevos.isNotEmpty) {
+        direcciones =
+            await _repo.cargarClientes(nuevos.map((c) => c.id).toList());
+        if (!mounted || version != _version) return;
+        ciudades = await (_ciudadesRequest ??= _repo.ciudades());
+      }
+    } catch (_) {
+      if (!mounted || version != _version) return;
+      error = nuevos.isEmpty
+          ? 'No se pudo completar la búsqueda de clientes.'
+          : _errorDirecciones;
+      if (nuevos.isNotEmpty) _ciudadesRequest = null;
+    }
+    if (!mounted || version != _version) return;
+    setState(() {
+      _resultados.addAll(nuevos);
+      _direcciones.addAll(direcciones);
+      _ciudades = ciudades;
+      _hayMas = hayMas;
+      _error = error;
+      _cargando = false;
+    });
   }
 
   void _elegir(UsuariosRow cliente, [DireccionCliente? direccion]) {
@@ -247,18 +257,20 @@ class _BuscadorState extends State<_ResultadosClienteDialog> {
                 autofocus: true,
                 onChanged: _buscar,
                 style: tema.bodyMedium.copyWith(fontSize: 16),
-                decoration: decorarInputHulp(context, InputDecoration(
-                  hintText: 'Nombre, teléfono o correo',
-                  prefixIcon: Icon(Icons.search, color: tema.secondaryText),
-                  isDense: true,
-                  filled: true,
-                  fillColor: const Color(0xFFFBFAF9),
-                  enabledBorder: borde,
-                  focusedBorder: borde.copyWith(
-                      borderSide: BorderSide(color: tema.primary)),
-                  contentPadding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                )),
+                decoration: decorarInputHulp(
+                    context,
+                    InputDecoration(
+                      hintText: 'Nombre, teléfono o correo',
+                      prefixIcon: Icon(Icons.search, color: tema.secondaryText),
+                      isDense: true,
+                      filled: true,
+                      fillColor: const Color(0xFFFBFAF9),
+                      enabledBorder: borde,
+                      focusedBorder: borde.copyWith(
+                          borderSide: BorderSide(color: tema.primary)),
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 14),
+                    )),
               )),
               IconButton(
                   tooltip: 'Cerrar buscador',
@@ -288,25 +300,12 @@ class _BuscadorState extends State<_ResultadosClienteDialog> {
                           child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                            if (_resultados.isEmpty)
+                            if (_resultados.isEmpty &&
+                                !_cargando &&
+                                _error == null)
                               const Padding(
                                   padding: EdgeInsets.all(16),
                                   child: Text('Sin resultados')),
-                            if (_cargando)
-                              LinearProgressIndicator(color: tema.primary),
-                            if (_error)
-                              Padding(
-                                  padding: const EdgeInsets.all(12),
-                                  child: Column(children: [
-                                    Text(
-                                        'No se pudieron cargar las direcciones.',
-                                        style: tema.bodySmall
-                                            .copyWith(color: tema.error)),
-                                    TextButton(
-                                        onPressed: () => _buscar(_texto.text,
-                                            inmediato: true),
-                                        child: const Text('Reintentar'))
-                                  ])),
                             for (final cliente in _resultados) ...[
                               Material(
                                   color: tema.primary.withValues(alpha: .09),
@@ -341,7 +340,7 @@ class _BuscadorState extends State<_ResultadosClienteDialog> {
                                                             color: tema
                                                                 .secondaryText)),
                                               ])))),
-                              if (!_cargando && !_error) ...[
+                              if (_error != _errorDirecciones) ...[
                                 for (final direccion in _direcciones
                                     .where((d) => d.usuarioId == cliente.id))
                                   ListTile(
@@ -397,13 +396,24 @@ class _BuscadorState extends State<_ResultadosClienteDialog> {
                               ],
                               Divider(height: 1, color: tema.alternate),
                             ],
-                            if (_resultados.length == 8)
+                            if (_cargando)
+                              LinearProgressIndicator(color: tema.primary),
+                            if (_error != null)
                               Padding(
                                   padding: const EdgeInsets.all(12),
-                                  child: Text(
-                                      'Escribe para afinar la búsqueda.',
-                                      style: tema.bodySmall.copyWith(
-                                          color: tema.secondaryText))),
+                                  child: Column(children: [
+                                    Text(_error!,
+                                        style: tema.bodySmall
+                                            .copyWith(color: tema.error)),
+                                    TextButton(
+                                        onPressed: () => _buscar(_texto.text,
+                                            inmediato: true),
+                                        child: const Text('Reintentar')),
+                                  ])),
+                            if (_hayMas && !_cargando && _error == null)
+                              TextButton(
+                                  onPressed: _cargarMas,
+                                  child: const Text('Cargar más clientes')),
                           ])),
                     ))),
           ]),

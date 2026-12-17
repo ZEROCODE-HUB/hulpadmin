@@ -9,6 +9,7 @@ import '/components/hulp_modal_actions.dart';
 import '/components/modal_con_encabezado_fijo.dart';
 import '/custom_code/widgets/index.dart' as custom_widgets;
 import '/flutter_flow/flutter_flow_theme.dart';
+import '/flutter_flow/tipo_documento.dart';
 
 export 'informacion_proveedor_model.dart';
 
@@ -32,6 +33,7 @@ class _InformacionProveedorWidgetState
   late Future<List<CertificacionesRow>> _certificacionesFuture;
   late Future<List<ReferenciasLaboralesRow>> _referenciasFuture;
   late Future<List<ProfesionalServiciosRow>> _serviciosFuture;
+  late Future<({String? ruta, bool error})> _hojaVidaFuture;
 
   @override
   void initState() {
@@ -48,6 +50,7 @@ class _InformacionProveedorWidgetState
   }
 
   void _prepararConsultas() {
+    _hojaVidaFuture = _consultarHojaVida(widget.proveedorId);
     _usuarioFuture = UsuariosTable().querySingleRow(
       queryFn: (q) => q.eqOrNull('id', widget.proveedorId),
     );
@@ -63,6 +66,24 @@ class _InformacionProveedorWidgetState
     _serviciosFuture = ProfesionalServiciosTable().queryRows(
       queryFn: (q) => q.eqOrNull('usuario_id', widget.proveedorId),
     );
+  }
+
+  Future<({String? ruta, bool error})> _consultarHojaVida(
+    String? proveedorId,
+  ) async {
+    if (proveedorId == null || proveedorId.isEmpty) {
+      return (ruta: null, error: false);
+    }
+    try {
+      final fila = await SupaFlow.client
+          .from('hojas_vida_proveedor')
+          .select('ruta')
+          .eq('proveedor_id', proveedorId)
+          .maybeSingle();
+      return (ruta: fila?['ruta'] as String?, error: false);
+    } catch (_) {
+      return (ruta: null, error: true);
+    }
   }
 
   @override
@@ -201,7 +222,7 @@ class _InformacionProveedorWidgetState
               titulo: 'Identificación',
               icono: Icons.badge_outlined,
               child: _cuadriculaDatos(context, [
-                _DatoProveedor('Tipo de documento', usuario.tipoDocumento),
+                _DatoProveedor('Tipo de documento', normalizarTipoDocumento(usuario.tipoDocumento)),
                 _DatoProveedor('Número de documento', usuario.numeroDocumento),
                 _DatoProveedor('País', usuario.pais),
                 _DatoProveedor('Número de teléfono', _telefono(usuario)),
@@ -585,23 +606,40 @@ class _InformacionProveedorWidgetState
       context,
       titulo: 'Documentos de registro',
       icono: Icons.description_outlined,
-      child: disponibles.isEmpty
-          ? _emptyState(
-              context,
-              'Este proveedor aún no tiene documentos de registro.',
-              icon: Icons.upload_file_outlined,
-              compacto: true,
-            )
-          : ListView.separated(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
-              itemCount: disponibles.length,
-              separatorBuilder: (_, __) => const Divider(height: 1.0),
-              itemBuilder: (context, index) => _DocumentoProveedorCompacto(
-                documento: disponibles[index],
-                proveedorId: widget.proveedorId,
-              ),
-            ),
+      child: ListView.separated(
+        padding: const EdgeInsets.symmetric(horizontal: 10.0, vertical: 6.0),
+        itemCount: disponibles.length + 1,
+        separatorBuilder: (_, __) => const Divider(height: 1.0),
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return FutureBuilder<({String? ruta, bool error})>(
+              future: _hojaVidaFuture,
+              builder: (context, snapshot) {
+                final cargando =
+                    snapshot.connectionState != ConnectionState.done;
+                return _DocumentoProveedorCompacto(
+                  documento: _DocumentoInfo(
+                    'Hoja de vida',
+                    cargando ? null : snapshot.data?.ruta,
+                    'hoja_de_vida',
+                    bucketPrivado: kBucketHojasDeVida,
+                    mensajeSinArchivo: cargando
+                        ? 'Cargando…'
+                        : snapshot.data?.error == true
+                            ? 'No se pudo consultar la hoja de vida'
+                            : 'Sin hoja de vida',
+                  ),
+                  proveedorId: widget.proveedorId,
+                );
+              },
+            );
+          }
+          return _DocumentoProveedorCompacto(
+            documento: disponibles[index - 1],
+            proveedorId: widget.proveedorId,
+          );
+        },
+      ),
     );
   }
 
@@ -860,11 +898,19 @@ class _DatoProveedor {
 }
 
 class _DocumentoInfo {
-  const _DocumentoInfo(this.titulo, this.url, this.prefijo);
+  const _DocumentoInfo(
+    this.titulo,
+    this.url,
+    this.prefijo, {
+    this.bucketPrivado = kBucketDocumentosPrivados,
+    this.mensajeSinArchivo = 'Sin archivo',
+  });
 
   final String titulo;
   final String? url;
   final String prefijo;
+  final String bucketPrivado;
+  final String mensajeSinArchivo;
 }
 
 class _DocumentoProveedorCompacto extends StatefulWidget {
@@ -914,7 +960,9 @@ class _DocumentoProveedorCompactoState
                   ),
                 ),
                 Text(
-                  tieneArchivo ? nombreArchivo : 'Sin archivo',
+                  tieneArchivo
+                      ? nombreArchivo
+                      : widget.documento.mensajeSinArchivo,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.inter(
@@ -973,7 +1021,8 @@ class _DocumentoProveedorCompactoState
 
   Future<void> _abrir() async {
     try {
-      final url = await resolverUrlDocumento(widget.documento.url);
+      final url = await resolverUrlDocumento(widget.documento.url,
+          bucketPrivado: widget.documento.bucketPrivado);
       if (url == null) throw Exception('Documento no disponible');
       await abrirDocumento(url);
     } catch (_) {
@@ -984,7 +1033,8 @@ class _DocumentoProveedorCompactoState
   Future<void> _descargar() async {
     setState(() => _descargando = true);
     try {
-      final url = await resolverUrlDocumento(widget.documento.url);
+      final url = await resolverUrlDocumento(widget.documento.url,
+          bucketPrivado: widget.documento.bucketPrivado);
       if (url == null) throw Exception('Documento no disponible');
       final archivo = nombreArchivoDocumento(widget.documento.url);
       final extension = archivo.contains('.') ? archivo.split('.').last : 'bin';

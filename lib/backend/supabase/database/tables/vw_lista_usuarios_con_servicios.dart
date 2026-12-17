@@ -102,4 +102,7 @@ class VwListaUsuariosConServiciosRow extends SupabaseDataRow {
       getField<int>('total_servicios_finalizados');
   set totalServiciosFinalizados(int? value) =>
       setField<int>('total_servicios_finalizados', value);
+
+  bool? get usuarioExterno => getField<bool>('usuario_externo');
+  set usuarioExterno(bool? value) => setField<bool>('usuario_externo', value);
 }

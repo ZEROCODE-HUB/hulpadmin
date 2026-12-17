@@ -7,6 +7,7 @@ import '/components/detalle_solicitud_precio_base_widget.dart';
 import '/components/detalle_solicitud_tabs.dart';
 import '/components/encabezado_solicitud_widget.dart';
 import '/components/solicitud_finanzas_form.dart';
+import 'solicitud_facturacion_widgets.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/solicitud_payment_helpers.dart';
@@ -18,10 +19,12 @@ class DetalleSolicitudWidget extends StatefulWidget {
     super.key,
     required this.solicitudId,
     this.onEditar,
+    this.cambios,
   });
 
   final String? solicitudId;
   final Future<void> Function()? onEditar;
+  final Stream<String?>? cambios;
 
   @override
   State<DetalleSolicitudWidget> createState() => _DetalleSolicitudWidgetState();
@@ -78,6 +81,8 @@ class _DetalleSolicitudWidgetState extends State<DetalleSolicitudWidget> {
       EncabezadoSolicitudWidget(
         titulo: 'Detalles de la solicitud',
         ticket: solicitud?.ticket,
+        facturado: solicitud?.facturadoEn != null,
+        requiereFe: solicitud?.requiereFe == true,
         estado: solicitud?.estadoSolicitud,
         estadoInteractivo: false,
         pagoRecibido:
@@ -103,16 +108,39 @@ class _DetalleSolicitudWidgetState extends State<DetalleSolicitudWidget> {
         ? SolicitudFinanzasForm(
             precioLista: solicitud.precioBase ?? 0,
             solicitudId: widget.solicitudId,
+            clienteId: solicitud.usuarioId,
             soloLectura: true,
             disposicionCrear: true,
           )
-        : DetalleSolicitudPrecioBaseWidget(
-            precioBase: solicitud.precioBase,
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              DetalleSolicitudPrecioBaseWidget(
+                  precioBase: solicitud.precioBase),
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text('Requiere FE: ${switch (solicitud.requiereFe) {
+                  true => 'Sí',
+                  false => 'No',
+                  null => 'Sin definir',
+                }}'),
+              ),
+              if (solicitud.requiereFe == true ||
+                  solicitud.facturadoEn != null ||
+                  solicitud.usuarioId != null)
+                TextButton(
+                  onPressed: () => mostrarDatosFe(context,
+                      solicitudId: widget.solicitudId,
+                      clienteId: solicitud.usuarioId),
+                  child: const Text('Ver datos de facturación'),
+                ),
+            ],
           );
 
     return DetalleSolicitudTabs(
       encabezado: _encabezado(solicitud),
       solicitudId: solicitud.solicitudId,
+      cambios: widget.cambios,
       datos: DetalleSolicitudDatosWidget(
         solicitud: solicitud,
         mostrarChat: _model.showChat,

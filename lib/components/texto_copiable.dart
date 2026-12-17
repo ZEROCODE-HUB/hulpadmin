@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
+import 'tooltip_sin_bloquear_scroll.dart';
 
 Future<void> copiarTextoAlPortapapeles(
     BuildContext context, String texto) async {
@@ -40,7 +41,7 @@ class TextoCopiable extends StatelessWidget {
   final bool? softWrap;
 
   @override
-  Widget build(BuildContext context) => Tooltip(
+  Widget build(BuildContext context) => TooltipSinBloquearScroll(
         message: 'Copiar',
         child: InkWell(
           mouseCursor: SystemMouseCursors.copy,

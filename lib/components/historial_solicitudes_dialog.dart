@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 
 import '/backend/supabase/supabase.dart';
+import '/backend/supabase/profesionales_query.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/components/hulp_modal_actions.dart';
 import '/flutter_flow/solicitud_status_helpers.dart';
+import 'tooltip_sin_bloquear_scroll.dart';
 
 class ResultadoHistorialSolicitudes {
   const ResultadoHistorialSolicitudes.seleccionada(this.solicitud)
@@ -35,7 +37,7 @@ class HistorialSolicitudesDialog extends StatefulWidget {
 class _HistorialSolicitudesDialogState
     extends State<HistorialSolicitudesDialog> {
   static const int _pageSize = 5;
-  static const double _anchoMinimoTabla = 960;
+  static const double _anchoMinimoTabla = 1100;
 
   late final List<VwSolicitudesServiciosCompletaRow> _solicitudes;
   final _scrollTabla = ScrollController();
@@ -102,6 +104,12 @@ class _HistorialSolicitudesDialogState
         .map((parte) => parte.trim())
         .where((parte) => parte.isNotEmpty)
         .join(' ');
+  }
+
+  String _tipoAsignacionLabel(VwSolicitudesServiciosCompletaRow solicitud) {
+    final tipo = solicitud.getField<String>('tipo_asignacion')?.trim();
+    if (tipo == null || tipo.isEmpty) return '—';
+    return tiposAsignacionSprint4[tipo] ?? tipo;
   }
 
   bool _esCancelada(VwSolicitudesServiciosCompletaRow solicitud) {
@@ -221,7 +229,7 @@ class _HistorialSolicitudesDialogState
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
         child: mostrarCompleto && texto.isNotEmpty
-            ? Tooltip(message: texto, child: contenido)
+            ? TooltipSinBloquearScroll(message: texto, child: contenido)
             : contenido,
       ),
     );
@@ -276,6 +284,7 @@ class _HistorialSolicitudesDialogState
                   _celda(theme,
                       solicitud.servicioNombre ?? 'Servicio no disponible',
                       flex: 3),
+                  _celda(theme, _tipoAsignacionLabel(solicitud), flex: 3),
                   _celda(theme, solicitud.solicitudCiudad, flex: 2),
                   _celda(theme, solicitud.ubicacion,
                       flex: 5, mostrarCompleto: true),
@@ -363,6 +372,7 @@ class _HistorialSolicitudesDialogState
                         _celdaTitulo(context, 'Fecha', flex: 2),
                         _celdaTitulo(context, 'Hora', flex: 2),
                         _celdaTitulo(context, 'Servicio', flex: 3),
+                        _celdaTitulo(context, 'Tipo de asignación', flex: 3),
                         _celdaTitulo(context, 'Ciudad', flex: 2),
                         _celdaTitulo(context, 'Dirección', flex: 5),
                         _celdaTitulo(context, 'Proveedor', flex: 3),

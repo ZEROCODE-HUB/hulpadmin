@@ -122,7 +122,64 @@ class _ServiciosWidgetState extends State<ServiciosWidget> {
     );
   }
 
+  Future<void> _mostrarDetalleServicio(VwResumenServiciosRow servicio) async {
+    final servicioId = servicio.id;
+    if (servicioId == null) return;
+
+    await showDialog(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        elevation: 0,
+        insetPadding: EdgeInsets.zero,
+        backgroundColor: Colors.transparent,
+        alignment: AlignmentDirectional(0.0, 0.0)
+            .resolve(Directionality.of(context)),
+        child: GestureDetector(
+          onTap: () {
+            FocusScope.of(dialogContext).unfocus();
+            FocusManager.instance.primaryFocus?.unfocus();
+          },
+          child: VerServicioWidget(servicioId: servicioId),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildServiceStatus(String? value) {
+    final status = value?.trim() ?? '';
+    final isActive = status.toLowerCase() == 'activo';
+    final backgroundColor = isActive
+        ? const Color(0xFFD9F3DC)
+        : const Color(0xFFF1E9E7);
+    final textColor = isActive
+        ? const Color(0xFF17652E)
+        : const Color(0xFF795548);
+    final label = status.isEmpty
+        ? 'Sin estado'
+        : '${status[0].toUpperCase()}${status.substring(1)}';
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: backgroundColor,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        label,
+        style: GoogleFonts.inter(
+          color: textColor,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+
   Widget _buildServiceFilters(List<VwResumenServiciosRow> rows) {
+    final selectedStatus = _model.dropDownValue;
+    final total = selectedStatus == null || selectedStatus.isEmpty
+        ? rows.length
+        : rows.where((row) => row.estado == selectedStatus).length;
     final textStyle = FlutterFlowTheme.of(context).bodyMedium.override(
           font: GoogleFonts.inter(),
           fontSize: 16.0,
@@ -200,7 +257,26 @@ class _ServiciosWidgetState extends State<ServiciosWidget> {
                       ),
               ),
             ],
-            summary: const SizedBox.shrink(),
+            summary: RichText(
+              textScaler: MediaQuery.of(context).textScaler,
+              text: TextSpan(
+                style: FlutterFlowTheme.of(context).bodyMedium.override(
+                      font: GoogleFonts.inter(),
+                      color: const Color(0xFF0B6244),
+                      fontSize: 16.0,
+                    ),
+                children: [
+                  const TextSpan(text: 'Total registrados: '),
+                  TextSpan(
+                    text: total.toString(),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 20.0,
+                    ),
+                  ),
+                ],
+              ),
+            ),
             breakpoint: 900.0,
           ),
         ),
@@ -1063,7 +1139,7 @@ class _ServiciosWidgetState extends State<ServiciosWidget> {
                                                                   .merge(
                                                             softWrap: true,
                                                             child: Text(
-                                                              'Fecha de creación',
+                                                              'Estado',
                                                               style: FlutterFlowTheme
                                                                       .of(context)
                                                                   .bodyMedium
@@ -1093,6 +1169,24 @@ class _ServiciosWidgetState extends State<ServiciosWidget> {
                                                                         .fontStyle,
                                                                   ),
                                                             ),
+                                                          ),
+                                                        ),
+                                                        DataColumn2(
+                                                          label: Text(
+                                                            'Fecha de creación',
+                                                            style: FlutterFlowTheme
+                                                                    .of(context)
+                                                                .bodyMedium
+                                                                .override(
+                                                                  font: GoogleFonts
+                                                                      .inter(),
+                                                                  color: const Color(
+                                                                      0xFF4A4A4A),
+                                                                  fontSize: 16.0,
+                                                                  fontWeight:
+                                                                      FontWeight
+                                                                          .w500,
+                                                                ),
                                                           ),
                                                         ),
                                                         DataColumn2(
@@ -1143,96 +1237,37 @@ class _ServiciosWidgetState extends State<ServiciosWidget> {
                                                                     .of(context)
                                                                 .secondaryBackground),
                                                         cells: [
-                                                          Builder(
-                                                            builder:
-                                                                (context) =>
-                                                                    InkWell(
-                                                              splashColor: Colors
-                                                                  .transparent,
-                                                              focusColor: Colors
-                                                                  .transparent,
-                                                              hoverColor: Colors
-                                                                  .transparent,
-                                                              highlightColor:
-                                                                  Colors
-                                                                      .transparent,
-                                                              onTap: () async {
-                                                                await showDialog(
-                                                                  context:
-                                                                      context,
-                                                                  builder:
-                                                                      (dialogContext) {
-                                                                    return Dialog(
-                                                                      elevation:
-                                                                          0,
-                                                                      insetPadding:
-                                                                          EdgeInsets
-                                                                              .zero,
-                                                                      backgroundColor:
-                                                                          Colors
-                                                                              .transparent,
-                                                                      alignment: AlignmentDirectional(
-                                                                              0.0,
-                                                                              0.0)
-                                                                          .resolve(
-                                                                              Directionality.of(context)),
-                                                                      child:
-                                                                          GestureDetector(
-                                                                        onTap:
-                                                                            () {
-                                                                          FocusScope.of(dialogContext)
-                                                                              .unfocus();
-                                                                          FocusManager
-                                                                              .instance
-                                                                              .primaryFocus
-                                                                              ?.unfocus();
-                                                                        },
-                                                                        child:
-                                                                            VerServicioWidget(
-                                                                          servicioId:
-                                                                              subcategoriasItem.id!,
-                                                                        ),
-                                                                      ),
-                                                                    );
-                                                                  },
-                                                                );
-                                                              },
-                                                              child: TextoTablaCompleto(
-                                                                subcategoriasItem
-                                                                    .nombre!,
-                                                                style: FlutterFlowTheme.of(
-                                                                        context)
-                                                                    .bodyMedium
-                                                                    .override(
-                                                                      font: GoogleFonts
-                                                                          .inter(
-                                                                        fontWeight: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontWeight,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                      color: Color(
-                                                                          0xFF0D70E7),
-                                                                      fontSize:
-                                                                          16.0,
-                                                                      letterSpacing:
-                                                                          0.0,
-                                                                      fontWeight: FlutterFlowTheme.of(
-                                                                              context)
-                                                                          .bodyMedium
-                                                                          .fontWeight,
-                                                                      fontStyle: FlutterFlowTheme.of(
-                                                                              context)
-                                                                          .bodyMedium
-                                                                          .fontStyle,
-                                                                      decoration:
-                                                                          TextDecoration
-                                                                              .underline,
-                                                                    ),
-                                                              ),
-                                                            ),
+                                                          TextoTablaCompleto(
+                                                            subcategoriasItem
+                                                                .nombre!,
+                                                            style: FlutterFlowTheme
+                                                                    .of(context)
+                                                                .bodyMedium
+                                                                .override(
+                                                                  font: GoogleFonts
+                                                                      .inter(
+                                                                    fontWeight: FlutterFlowTheme.of(
+                                                                            context)
+                                                                        .bodyMedium
+                                                                        .fontWeight,
+                                                                    fontStyle: FlutterFlowTheme.of(
+                                                                            context)
+                                                                        .bodyMedium
+                                                                        .fontStyle,
+                                                                  ),
+                                                                  fontSize:
+                                                                      16.0,
+                                                                  letterSpacing:
+                                                                      0.0,
+                                                                  fontWeight: FlutterFlowTheme.of(
+                                                                          context)
+                                                                      .bodyMedium
+                                                                      .fontWeight,
+                                                                  fontStyle: FlutterFlowTheme.of(
+                                                                          context)
+                                                                      .bodyMedium
+                                                                      .fontStyle,
+                                                                ),
                                                           ),
                                                           TextoTablaCompleto(
                                                             'Desde \$${valueOrDefault<String>(
@@ -1316,37 +1351,28 @@ class _ServiciosWidgetState extends State<ServiciosWidget> {
                                                                       .fontStyle,
                                                                 ),
                                                           ),
+                                                          _buildServiceStatus(
+                                                            subcategoriasItem
+                                                                .estado,
+                                                          ),
                                                           TextoTablaCompleto(
                                                             subcategoriasItem
-                                                                .estado!,
+                                                                        .creadoEn ==
+                                                                    null
+                                                                ? 'Sin fecha'
+                                                                : dateTimeFormat(
+                                                                    'd/M/y',
+                                                                    subcategoriasItem
+                                                                        .creadoEn!,
+                                                                  ),
                                                             style: FlutterFlowTheme
                                                                     .of(context)
                                                                 .bodyMedium
                                                                 .override(
-                                                                  font:
-                                                                      GoogleFonts
-                                                                          .inter(
-                                                                    fontWeight: FlutterFlowTheme.of(
-                                                                            context)
-                                                                        .bodyMedium
-                                                                        .fontWeight,
-                                                                    fontStyle: FlutterFlowTheme.of(
-                                                                            context)
-                                                                        .bodyMedium
-                                                                        .fontStyle,
-                                                                  ),
+                                                                  font: GoogleFonts
+                                                                      .inter(),
                                                                   fontSize:
                                                                       16.0,
-                                                                  letterSpacing:
-                                                                      0.0,
-                                                                  fontWeight: FlutterFlowTheme.of(
-                                                                          context)
-                                                                      .bodyMedium
-                                                                      .fontWeight,
-                                                                  fontStyle: FlutterFlowTheme.of(
-                                                                          context)
-                                                                      .bodyMedium
-                                                                      .fontStyle,
                                                                 ),
                                                           ),
                                                           Row(
@@ -1447,6 +1473,44 @@ class _ServiciosWidgetState extends State<ServiciosWidget> {
                                                                   ),
                                                                 ),
                                                               ),
+                                                            Tooltip(
+                                                              message:
+                                                                  'Ver servicio',
+                                                              child: InkWell(
+                                                                onTap: () =>
+                                                                    _mostrarDetalleServicio(
+                                                                  subcategoriasItem,
+                                                                ),
+                                                                borderRadius:
+                                                                    BorderRadius
+                                                                        .circular(
+                                                                  10.0,
+                                                                ),
+                                                                child:
+                                                                    Container(
+                                                                  width: 35.0,
+                                                                  height: 35.0,
+                                                                  decoration:
+                                                                      BoxDecoration(
+                                                                    color: const Color(
+                                                                        0xFF606060),
+                                                                    borderRadius:
+                                                                        BorderRadius
+                                                                            .circular(
+                                                                      10.0,
+                                                                    ),
+                                                                  ),
+                                                                  child: Icon(
+                                                                    Icons
+                                                                        .search_rounded,
+                                                                    color: FlutterFlowTheme.of(
+                                                                            context)
+                                                                        .info,
+                                                                    size: 18.0,
+                                                                  ),
+                                                                ),
+                                                              ),
+                                                            ),
                                                             ].divide(SizedBox(
                                                                 width: 10.0)),
                                                           ),
@@ -1457,9 +1521,9 @@ class _ServiciosWidgetState extends State<ServiciosWidget> {
                                                       ),
                                                       paginated: true,
                                                       selectable: false,
-                                                      hidePaginator: true,
+                                                      hidePaginator: false,
                                                       showFirstLastButtons:
-                                                          false,
+                                                          true,
                                                       headingRowHeight: 56.0,
                                                       dataRowHeight: 90.0,
                                                       columnSpacing: 20.0,

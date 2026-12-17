@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '/flutter_flow/solicitud_status_helpers.dart';
+import 'solicitud_facturacion_widgets.dart';
 
 class EncabezadoSolicitudWidget extends StatelessWidget {
   const EncabezadoSolicitudWidget({
@@ -11,6 +12,8 @@ class EncabezadoSolicitudWidget extends StatelessWidget {
     this.estadoInteractivo = true,
     this.pagoRecibido,
     this.onCerrar,
+    this.facturado = false,
+    this.requiereFe = false,
   });
 
   final String titulo;
@@ -20,6 +23,7 @@ class EncabezadoSolicitudWidget extends StatelessWidget {
   final bool estadoInteractivo;
   final bool? pagoRecibido;
   final VoidCallback? onCerrar;
+  final bool facturado, requiereFe;
 
   @override
   Widget build(BuildContext context) => estadoInteractivo
@@ -44,10 +48,18 @@ class EncabezadoSolicitudWidget extends StatelessWidget {
                       fontWeight: FontWeight.w700,
                     ),
                   ),
-                  _badge(
-                    'Ticket #${ticket ?? '—'}',
-                    const Color(0xFFEEECE8),
-                    const Color(0xFF202124),
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                        color: const Color(0xFFEEECE8),
+                        borderRadius: BorderRadius.circular(10)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 7),
+                      child: TicketFacturacion(
+                          numero: 'Ticket #${ticket ?? '—'}',
+                          facturado: facturado,
+                          requiereFe: requiereFe),
+                    ),
                   ),
                   if (estado != null)
                     _badge(
@@ -106,17 +118,11 @@ class EncabezadoSolicitudWidget extends StatelessWidget {
                     '|',
                     style: TextStyle(color: Color(0xFFD5D0CA), fontSize: 24),
                   ),
-                  Text.rich(
-                    TextSpan(
-                      text: 'Ticket: ',
-                      children: [
-                        TextSpan(
-                          text: ticket == null ? '—' : '#$ticket',
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                      ],
-                    ),
-                    style: const TextStyle(fontSize: 16),
+                  TicketFacturacion(
+                    numero: 'Ticket: ${ticket == null ? '—' : '#$ticket'}',
+                    facturado: facturado,
+                    requiereFe: requiereFe,
+                    estilo: const TextStyle(fontSize: 16),
                   ),
                   Wrap(
                     crossAxisAlignment: WrapCrossAlignment.center,

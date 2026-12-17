@@ -1,23 +1,10 @@
 import '/backend/supabase/supabase.dart';
-import '/components/crear_categoria_widget.dart';
-import '/components/editar_categoria_widget.dart';
-import '/components/notificacion2_widget.dart';
-import '/components/notificacioneliminar_widget.dart';
-import '/flutter_flow/flutter_flow_data_table.dart';
-import '/flutter_flow/flutter_flow_drop_down.dart';
-import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
-import '/flutter_flow/flutter_flow_widgets.dart';
 import '/flutter_flow/form_field_controller.dart';
 import '/web/menu/menu_widget.dart';
-import 'dart:ui';
-import '/index.dart';
 import 'categorias_widget.dart' show CategoriasWidget;
 import 'dart:async';
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:provider/provider.dart';
 
 class CategoriasModel extends FlutterFlowModel<CategoriasWidget> {
   ///  State fields for stateful widgets in this page.
@@ -36,10 +23,6 @@ class CategoriasModel extends FlutterFlowModel<CategoriasWidget> {
   // State field(s) for DropDown widget.
   String? dropDownValue2;
   FormFieldController<String>? dropDownValueController2;
-  // State field(s) for PaginatedDataTable widget.
-  final paginatedDataTableController =
-      FlutterFlowDataTableController<VwResumenCategoriasRow>();
-
   @override
   void initState(BuildContext context) {
     menuModel = createModel(context, () => MenuModel());
@@ -50,8 +33,6 @@ class CategoriasModel extends FlutterFlowModel<CategoriasWidget> {
     menuModel.dispose();
     textFieldFocusNode?.dispose();
     textController?.dispose();
-
-    paginatedDataTableController.dispose();
   }
 
   /// Additional helper methods.

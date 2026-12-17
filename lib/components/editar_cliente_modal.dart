@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
 import '/components/hulp_input_decoration.dart';
 import '/components/hulp_modal_actions.dart';
 import '/backend/supabase/supabase.dart';
 import '/backend/direcciones_cliente.dart';
 import '/backend/actualizar_cliente_solicitud.dart';
+import '/backend/facturacion_solicitudes.dart';
+import 'perfil_fe_form.dart';
 import '/flutter_flow/cliente_nombre_helpers.dart';
+import '/flutter_flow/dialog_helpers.dart';
 import '/flutter_flow/ubicacion_helpers.dart';
 import 'searchable_dropdown_widget.dart';
 import 'selector_ubicacion_widget.dart';
@@ -14,12 +18,15 @@ class EditarClienteModal extends StatefulWidget {
   const EditarClienteModal(
       {super.key,
       required this.perfil,
+      this.abrirEnFacturacion = false,
       this.repository,
       this.guardarContacto,
       this.mapaBuilder});
   final UsuariosRow perfil;
+  final bool abrirEnFacturacion;
   final DireccionesClienteRepository? repository;
-  final Future<void> Function(String telefono, String correo)? guardarContacto;
+  final Future<void> Function(
+      String telefono, String correo, String nombres, String apellidos)? guardarContacto;
   final Widget Function(ValueChanged<Coordenadas?> onCambio)? mapaBuilder;
   @override
   State<EditarClienteModal> createState() => _EditarClienteModalState();
@@ -31,10 +38,17 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
       widget.repository ?? DireccionesClienteRepository();
   final contactoForm = GlobalKey<FormState>();
   final direccionForm = GlobalKey<FormState>();
+  final _formFe = GlobalKey<PerfilFeFormState>();
+  Map<String, dynamic>? _feInicial, _feBorrador;
+  bool _cargandoFe = false;
   late final telefono =
       TextEditingController(text: widget.perfil.telefono ?? '');
   late final correo =
       TextEditingController(text: widget.perfil.correoElectronico ?? '');
+  late final nombresCliente =
+      TextEditingController(text: widget.perfil.nombres ?? '');
+  late final apellidosCliente =
+      TextEditingController(text: widget.perfil.apellidos ?? '');
   final nombre = TextEditingController(),
       direccion = TextEditingController(),
       complemento = TextEditingController(),
@@ -51,7 +65,15 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
   int tab = 0, revisionMapa = 0;
   String? error, aviso;
   String get contactoActual =>
-      jsonEncode([telefono.text.trim(), correo.text.trim()]);
+      jsonEncode([
+        telefono.text.trim(),
+        correo.text.trim(),
+        nombresCliente.text.trim(),
+        apellidosCliente.text.trim(),
+      ]);
+  bool get nombreCambiado =>
+      nombresCliente.text.trim() != (widget.perfil.nombres ?? '').trim() ||
+      apellidosCliente.text.trim() != (widget.perfil.apellidos ?? '').trim();
   String get direccionActual => jsonEncode([
         tipo,
         nombre.text.trim(),
@@ -65,7 +87,11 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
   bool get contactoSucio => contactoActual != contactoInicial;
   bool get direccionSucia =>
       (seleccion != null || nuevo) && direccionActual != direccionInicial;
-  bool get sucio => tab == 0 ? contactoSucio : direccionSucia;
+  bool get sucio => switch (tab) {
+        0 => contactoSucio,
+        1 => direccionSucia,
+        _ => _feBorrador != null,
+      };
   @override
   void initState() {
     super.initState();
@@ -73,6 +99,8 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
     for (final c in [
       telefono,
       correo,
+      nombresCliente,
+      apellidosCliente,
       nombre,
       direccion,
       complemento,
@@ -81,6 +109,10 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
       c.addListener(_actualizar);
     }
     _cargar();
+    if (widget.abrirEnFacturacion) {
+      tab = 2;
+      _cargarFe();
+    }
   }
 
   void _actualizar() {
@@ -92,6 +124,8 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
     for (final c in [
       telefono,
       correo,
+      nombresCliente,
+      apellidosCliente,
       nombre,
       direccion,
       complemento,
@@ -143,7 +177,7 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
 
   Future<bool> _confirmarDescarte() async {
     if (!sucio) return true;
-    return await showDialog<bool>(
+    return await showMapSafeDialog<bool>(
             context: context,
             builder: (c) => AlertDialog(
                   title: const Text('Cambios sin guardar'),
@@ -168,14 +202,99 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
       final a = jsonDecode(contactoInicial) as List;
       telefono.text = a[0] as String;
       correo.text = a[1] as String;
-    } else {
+      nombresCliente.text = a[2] as String;
+      apellidosCliente.text = a[3] as String;
+    } else if (tab == 1) {
       _seleccionar(seleccion);
+    } else {
+      _feBorrador = null;
     }
     setState(() {
       tab = value;
       error = null;
       aviso = null;
     });
+    if (value == 2 && _feInicial == null) await _cargarFe();
+  }
+
+  Future<void> _cargarFe() async {
+    if (_cargandoFe) return;
+    setState(() => _cargandoFe = true);
+    try {
+      final datos = await leerPerfilFe(widget.perfil.id);
+      if (mounted) setState(() => _feInicial = datos);
+    } catch (_) {
+      // La pestaña permite reintentar sin sustituir un perfil desconocido.
+    } finally {
+      if (mounted) setState(() => _cargandoFe = false);
+    }
+  }
+
+  Future<void> _guardarFacturacion() async {
+    final datos = _feBorrador;
+    if (datos == null || guardando || _formFe.currentState?.validar() != true)
+      return;
+    setState(() {
+      guardando = true;
+      error = null;
+      aviso = null;
+    });
+    try {
+      final guardado = await guardarPerfilFe(
+        widget.perfil.id,
+        datos,
+        (_feInicial?['revision'] as num?)?.toInt() ?? 0,
+      );
+      if (!mounted) return;
+      setState(() {
+        _feInicial = guardado;
+        _feBorrador = null;
+        cambiado = true;
+        aviso = 'Datos de facturación guardados.';
+      });
+    } on FunctionException catch (e) {
+      if (mounted) {
+        setState(() => error = e.status == 409
+            ? 'El perfil cambió. Vuelve a abrir el cliente antes de guardar.'
+            : 'No se pudieron guardar los datos de facturación.');
+      }
+    } catch (_) {
+      if (mounted)
+        setState(
+            () => error = 'No se pudieron guardar los datos de facturación.');
+    } finally {
+      if (mounted) setState(() => guardando = false);
+    }
+  }
+
+  Widget _facturacion() {
+    if (_cargandoFe) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final inicial = _feInicial;
+    if (inicial == null) {
+      return Column(children: [
+        const Text('No se pudieron cargar los datos de facturación.'),
+        TextButton(onPressed: _cargarFe, child: const Text('Reintentar')),
+      ]);
+    }
+    return PerfilFeForm(
+      key: _formFe,
+      inicial: inicial,
+      nombreContacto: nombreClienteVisible(
+        [widget.perfil.nombres, widget.perfil.apellidos]
+            .whereType<String>()
+            .join(' '),
+      ),
+      correoContacto: correo.text,
+      ciudades: ciudades.map((c) => c.nombre).whereType<String>().toList(),
+      onChanged: (datos) {
+        setState(() => _feBorrador =
+            datos.entries.every((e) => inicial[e.key] == e.value)
+                ? null
+                : datos);
+      },
+    );
   }
 
   Future<void> _cambiarDireccion(DireccionCliente? d,
@@ -203,7 +322,8 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
     });
     try {
       if (widget.guardarContacto != null) {
-        await widget.guardarContacto!(telefono.text.trim(), correo.text.trim());
+        await widget.guardarContacto!(telefono.text.trim(), correo.text.trim(),
+            nombresCliente.text.trim(), apellidosCliente.text.trim());
       } else {
         final ciudadPerfil = widget.perfil.ciudad?.trim() ?? '';
         await actualizarClienteSolicitud(
@@ -212,6 +332,8 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
             correoElectronico: correo.text.trim(),
             direccion: widget.perfil.direccion ?? '',
             ciudad: ciudadPerfil,
+            nombres: nombreCambiado ? nombresCliente.text.trim() : null,
+            apellidos: nombreCambiado ? apellidosCliente.text.trim() : null,
             soloContacto: true);
       }
       if (!mounted) return;
@@ -219,6 +341,10 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
       widget.perfil.telefono = telefono.text.trim();
       widget.perfil.correoElectronico =
           correo.text.trim().isEmpty ? null : correo.text.trim();
+      if (nombreCambiado) {
+        widget.perfil.nombres = nombresCliente.text.trim();
+        widget.perfil.apellidos = apellidosCliente.text.trim();
+      }
       cambiado = true;
       Navigator.of(context).pop(true);
     } on ActualizarClienteSolicitudException catch (e) {
@@ -279,7 +405,7 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
         guardando ||
         !await _confirmarDescarte() ||
         !mounted) return;
-    final ok = await showDialog<bool>(
+    final ok = await showMapSafeDialog<bool>(
             context: context,
             builder: (c) => AlertDialog(
                     title: const Text('Archivar dirección'),
@@ -382,6 +508,13 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
       key: contactoForm,
       child: LayoutBuilder(builder: (context, constraints) {
         final fields = [
+          _campo('Nombres', nombresCliente, hint: 'Nombres', validator: (v) {
+            if (nombreCambiado && (v?.trim().isEmpty ?? true)) {
+              return 'Ingresa los nombres del cliente.';
+            }
+            return null;
+          }),
+          _campo('Apellidos', apellidosCliente, hint: 'Apellidos'),
           _campo('Teléfono', telefono, hint: 'Teléfono'),
           _campo('Correo electrónico', correo, hint: 'Correo electrónico',
               validator: (v) {
@@ -395,17 +528,23 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
           }),
         ];
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Datos de contacto',
+          const Text('Datos del cliente',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
           const SizedBox(height: 18),
           if (constraints.maxWidth < 520)
             ...fields
-          else
+          else ...[
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Expanded(child: fields[0]),
               const SizedBox(width: 16),
               Expanded(child: fields[1])
             ]),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: fields[2]),
+              const SizedBox(width: 16),
+              Expanded(child: fields[3])
+            ]),
+          ],
           const SizedBox(height: 10),
           const Text(
               'Las direcciones se administran en la pestaña Direcciones.',
@@ -523,25 +662,6 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
                 hint: 'Ej. Casa de mamá',
                 validator: (v) =>
                     (v?.trim().isEmpty ?? true) ? 'Ingresa un nombre.' : null),
-          _campo('Dirección *', direccion,
-              hint: 'Calle y número',
-              validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? 'Ingresa la dirección.' : null),
-          LayoutBuilder(builder: (context, constraints) {
-            final complementoField = _campo(
-                'Complemento (opcional)', complemento,
-                hint: 'Ej. Apto 101, Torre A');
-            final referenciaField = _campo('Referencia (opcional)', referencia,
-                hint: 'Ej. Portería norte');
-            if (constraints.maxWidth < 400) {
-              return Column(children: [complementoField, referenciaField]);
-            }
-            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: complementoField),
-              const SizedBox(width: 12),
-              Expanded(child: referenciaField),
-            ]);
-          }),
           const Text('Ciudad *'),
           const SizedBox(height: 6),
           SearchableDropdown(
@@ -575,6 +695,26 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
                   onCambio: (v) {
                     if (mounted) setState(() => punto = v);
                   }),
+          const SizedBox(height: 14),
+          _campo('Dirección *', direccion,
+              hint: 'Calle y número',
+              validator: (v) =>
+                  (v?.trim().isEmpty ?? true) ? 'Ingresa la dirección.' : null),
+          LayoutBuilder(builder: (context, constraints) {
+            final complementoField = _campo(
+                'Complemento (opcional)', complemento,
+                hint: 'Ej. Apto 101, Torre A');
+            final referenciaField = _campo('Referencia (opcional)', referencia,
+                hint: 'Ej. Portería norte');
+            if (constraints.maxWidth < 400) {
+              return Column(children: [complementoField, referenciaField]);
+            }
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: complementoField),
+              const SizedBox(width: 12),
+              Expanded(child: referenciaField),
+            ]);
+          }),
         ]));
   }
 
@@ -674,7 +814,8 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
                       alignment: Alignment.centerLeft,
                       child: Wrap(spacing: 0, runSpacing: 4, children: [
                         _tab('Datos del cliente', 0),
-                        _tab('Direcciones (${direcciones.length})', 1)
+                        _tab('Direcciones (${direcciones.length})', 1),
+                        _tab('Facturación', 2),
                       ])),
                   const Divider(height: 1),
                   const SizedBox(height: 14),
@@ -682,7 +823,11 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
                       child: AbsorbPointer(
                           absorbing: guardando,
                           child: SingleChildScrollView(
-                              child: tab == 0 ? _contacto() : _direcciones()))),
+                              child: switch (tab) {
+                            0 => _contacto(),
+                            1 => _direcciones(),
+                            _ => _facturacion(),
+                          }))),
                   if (error != null && !(tab == 1 && ciudades.isEmpty))
                     Padding(
                         padding: const EdgeInsets.only(top: 10),
@@ -714,19 +859,22 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
                                       : (seleccion!.activa
                                           ? _archivar
                                           : _desarchivar)),
-                            if (tab == 0 || seleccion != null || nuevo)
+                            if (tab != 1 || seleccion != null || nuevo)
                               hulpModalPrimaryButton(
                                   context: context,
                                   text: guardando
                                       ? 'Guardando...'
-                                      : tab == 0
-                                          ? 'Guardar cambios'
-                                          : 'Guardar dirección',
-                                  onPressed: guardando
+                                      : tab == 1
+                                          ? 'Guardar dirección'
+                                          : 'Guardar cambios',
+                                  onPressed: guardando ||
+                                          (tab == 2 && _feBorrador == null)
                                       ? null
-                                      : (tab == 0
-                                          ? _guardarContacto
-                                          : _guardarDireccion)),
+                                      : switch (tab) {
+                                          0 => _guardarContacto,
+                                          1 => _guardarDireccion,
+                                          _ => _guardarFacturacion,
+                                        }),
                           ])),
                 ])),
           ),

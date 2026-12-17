@@ -12,20 +12,24 @@ class AdminPageLoadingSkeleton extends StatelessWidget {
     super.key,
     this.topBar,
     this.filterCount = 2,
+    this.filterSummaryPlaceholder,
     this.summaryCount = 0,
     this.actionCount = 1,
     this.columnCount = 6,
     this.rowCount = 6,
     this.asCards = false,
+    this.resultsPlaceholder,
   });
 
   final Widget? topBar;
   final int filterCount;
+  final Widget? filterSummaryPlaceholder;
   final int summaryCount;
   final int actionCount;
   final int columnCount;
   final int rowCount;
   final bool asCards;
+  final Widget? resultsPlaceholder;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
@@ -42,7 +46,10 @@ class AdminPageLoadingSkeleton extends StatelessWidget {
                     _AdminHeadingSkeleton(actionCount: actionCount),
                     if (filterCount > 0) ...[
                       const SizedBox(height: 24),
-                      _AdminFiltersSkeleton(count: filterCount),
+                      _AdminFiltersSkeleton(
+                        count: filterCount,
+                        summary: filterSummaryPlaceholder,
+                      ),
                     ],
                   ],
                 ),
@@ -57,11 +64,12 @@ class AdminPageLoadingSkeleton extends StatelessWidget {
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 8),
                 sliver: SliverToBoxAdapter(
-                  child: AdminResultsLoadingSkeleton(
-                    columnCount: columnCount,
-                    rowCount: rowCount,
-                    asCards: asCards,
-                  ),
+                  child: resultsPlaceholder ??
+                      AdminResultsLoadingSkeleton(
+                        columnCount: columnCount,
+                        rowCount: rowCount,
+                        asCards: asCards,
+                      ),
                 ),
               ),
             ],
@@ -334,30 +342,57 @@ class _AdminHeadingSkeleton extends StatelessWidget {
 }
 
 class _AdminFiltersSkeleton extends StatelessWidget {
-  const _AdminFiltersSkeleton({required this.count});
+  const _AdminFiltersSkeleton({required this.count, this.summary});
 
   final int count;
+  final Widget? summary;
 
   @override
-  Widget build(BuildContext context) => Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          border: Border.all(color: const Color(0xFFCFC4B1)),
-          borderRadius: BorderRadius.circular(16),
-        ),
-        child: Wrap(
-          crossAxisAlignment: WrapCrossAlignment.center,
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (var index = 0; index < count; index++)
-              AdminSkeletonBlock(
-                width: index == 0 ? 210 : 190,
-                height: 48,
-              ),
-          ],
-        ),
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final filters = Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (var index = 0; index < count; index++)
+                AdminSkeletonBlock(
+                  width: index == 0 ? 210 : 190,
+                  height: 48,
+                ),
+            ],
+          );
+
+          return Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: const Color(0xFFCFC4B1)),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: summary == null
+                ? filters
+                : constraints.maxWidth >= 900
+                    ? Row(
+                        children: [
+                          Expanded(child: filters),
+                          const SizedBox(width: 16),
+                          summary!,
+                        ],
+                      )
+                    : Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          filters,
+                          const SizedBox(height: 12),
+                          Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: summary,
+                          ),
+                        ],
+                      ),
+          );
+        },
       );
 }
 

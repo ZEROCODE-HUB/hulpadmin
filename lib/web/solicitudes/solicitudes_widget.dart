@@ -1,12 +1,14 @@
 import '/flutter_flow/solicitud_status_helpers.dart';
-import '/components/resumen_finanzas_periodo.dart';
 import '/backend/exportar_solicitudes.dart';
+import '/backend/agenda_solicitudes.dart';
+import '/backend/marcadores_solicitud.dart';
 import '/backend/pagos_manuales.dart';
 import '/backend/supabase/supabase.dart';
 import '/components/crear_solicitud_widget.dart';
 import '/components/detalle_solicitud_widget.dart';
 import '/components/dropdown_solicitud_estado_widget.dart';
 import '/components/edicion_solicitud_widget.dart';
+import '/components/editar_cliente_modal.dart';
 import '/components/notificacion2_widget.dart';
 import '/flutter_flow/flutter_flow_drop_down.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -19,17 +21,19 @@ import '/web/menu/menu_widget.dart';
 import '/web/shared/admin_loading_skeleton.dart';
 import '/web/shared/admin_page_spacing.dart';
 import '/web/solicitudes/solicitudes_filter_bar.dart';
+import '/web/solicitudes/solicitudes_filtros.dart';
 import '/web/solicitudes/solicitudes_data_table.dart';
 import '/web/solicitudes/menu_estado_solicitud.dart';
 import '/web/solicitudes/solicitudes_loading_skeleton.dart';
 import '/index.dart';
 import 'dart:async';
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/material.dart';
+import '/backend/facturacion_solicitudes.dart';
 import '/components/hulp_input_decoration.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:supabase_flutter/supabase_flutter.dart' show PostgrestException;
 import 'solicitudes_model.dart';
+import 'agenda_dia_widget.dart';
+import 'descargar_excel_button.dart';
 export 'solicitudes_model.dart';
 
 class SolicitudesWidget extends StatefulWidget {
@@ -53,13 +57,70 @@ class SolicitudesWidget extends StatefulWidget {
 
 class _SolicitudesWidgetState extends State<SolicitudesWidget> {
   static const _ticketDescendente = 'Ticket descendente';
+  static final _espaciosBusqueda = RegExp(r'\s+');
 
   late SolicitudesModel _model;
   final scaffoldKey = GlobalKey<ScaffoldState>();
 
-  StreamSubscription<List<Map<String, dynamic>>>? _solicitudesTriggerSub;
+  RealtimeChannel? _canalSolicitudes;
+  RealtimeChannel? _canalAgenda;
+  final _cambiosAgenda = StreamController<String?>.broadcast();
+  bool _agendaActiva = false;
+  bool _agendaVisitada = false;
+  Timer? _refrescoSolicitudes;
+  Timer? _refrescoMarcadores;
+  final _repositorioMarcadores = MarcadoresSolicitudRepository();
+  final _marcadoresGuardando = <String>{};
+  final _erroresMarcador = <String, String>{};
+  Map<String, MarcadoresSolicitud> _marcadores = {};
+  int _versionCargaMarcadores = 0;
+  bool _marcadoresListos = false;
+  bool _errorMarcadores = false;
   final Set<String> _paymentUpdatesInProgress = <String>{};
-  Object? _errorActualizacion;
+  final Set<String> _enviandoPerfiles = {};
+  final _confirmacionesWhatsApp =
+      ValueNotifier<Map<String, EstadoConfirmacionWhatsApp>>({});
+  final _facturasRegistradas = <String, DateTime>{};
+  final _facturasGuardando = <String>{};
+  bool _mostrarMasFiltros = false;
+  String? _filtroPago;
+  String? _filtroFacturacion;
+  String? _filtroFe;
+  String? _filtroOrigen;
+  String? _filtroMarcador;
+
+  Future<void> _facturar(String id) async {
+    if (_facturasGuardando.contains(id) || _facturasRegistradas.containsKey(id))
+      return;
+    setState(() => _facturasGuardando.add(id));
+    try {
+      final fecha = await registrarFactura(id);
+      if (mounted) setState(() => _facturasRegistradas[id] = fecha);
+    } on FunctionException catch (e) {
+      if (mounted) {
+        final detalles = e.details;
+        final mensaje = e.status == 409 && detalles is Map
+            ? detalles['message']?.toString()
+            : null;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(mensaje ??
+                'No se pudo registrar la factura. Inténtalo de nuevo.'),
+          ),
+        );
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content:
+                  Text('No se pudo registrar la factura. Inténtalo de nuevo.')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _facturasGuardando.remove(id));
+    }
+  }
 
   static String? _trimOrNull(String? s) {
     if (s == null) return null;
@@ -101,60 +162,219 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
     _model.dateEnd = _parseDateParameter(widget.fechaFinInicial);
     _model.textController ??= TextEditingController();
     _model.textFieldFocusNode ??= FocusNode();
-    _model.textFieldFocusNode!.addListener(() async {
-      safeSetState(() => _model.requestCompleter = null);
-      await _model.waitForRequestCompleted();
-    });
     WidgetsBinding.instance.addPostFrameCallback((_) => safeSetState(() {}));
 
-    _solicitudesTriggerSub = SupaFlow.solicitudesStream().listen((_) {
-      if (!mounted) return;
-      safeSetState(() {
-        _errorActualizacion = null;
-        _model.containerSupabaseStream = null;
-        _model.requestCompleter = null;
-      });
-    }, onError: (Object error, StackTrace stackTrace) {
-      if (!mounted) return;
-      safeSetState(() => _errorActualizacion = error);
+    _canalSolicitudes = SupaFlow.client
+        .channel('solicitudes-admin-${identityHashCode(this)}')
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'solicitudes_servicio',
+          callback: (cambio) {
+            if (cambio.table == 'solicitudes_servicio') {
+              _programarRecargaSolicitudes();
+              _avisarAgenda((cambio.newRecord['id'] ?? cambio.oldRecord['id'])
+                  as String?);
+            }
+          },
+        )
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: MarcadoresSolicitudRepository.tabla,
+          callback: _recibirMarcador,
+        )
+        .subscribe((estado, _) {
+      if (estado == RealtimeSubscribeStatus.subscribed) {
+        _programarRecargaSolicitudes();
+        _programarRecargaMarcadores();
+        _avisarAgenda();
+      }
     });
+    unawaited(_cargarMarcadores());
   }
 
   @override
   void dispose() {
-    _solicitudesTriggerSub?.cancel();
+    _refrescoSolicitudes?.cancel();
+    _refrescoMarcadores?.cancel();
+    if (_canalSolicitudes case final canal?) {
+      unawaited(SupaFlow.client.removeChannel(canal));
+    }
+    if (_canalAgenda case final canal?) {
+      unawaited(SupaFlow.client.removeChannel(canal));
+    }
+    unawaited(_cambiosAgenda.close());
+    _confirmacionesWhatsApp.dispose();
     _model.dispose();
     super.dispose();
   }
 
+  void _avisarAgenda([String? id]) {
+    if (!_cambiosAgenda.isClosed) _cambiosAgenda.add(id);
+  }
+
+  void _suscribirAgenda() {
+    _canalAgenda ??= SupaFlow.client
+        .channel('agenda-solicitudes-admin',
+            opts: const RealtimeChannelConfig(private: true))
+        .onBroadcast(
+          event: 'actualizar',
+          callback: (datos) {
+            _avisarAgenda((datos['payload'] as Map?)?['id'] as String?);
+            _programarRecargaSolicitudes();
+          },
+        )
+        .subscribe((estado, _) {
+      if (estado == RealtimeSubscribeStatus.subscribed) _avisarAgenda();
+    });
+  }
+
+  void _programarRecargaSolicitudes() {
+    if (!mounted) return;
+    _refrescoSolicitudes ??= Timer(const Duration(milliseconds: 150), () {
+      _refrescoSolicitudes = null;
+      if (!mounted) return;
+      setState(() => _model.containerSupabaseStream = null);
+    });
+  }
+
+  void _programarRecargaMarcadores() {
+    if (!mounted) return;
+    _refrescoMarcadores ??= Timer(const Duration(milliseconds: 150), () {
+      _refrescoMarcadores = null;
+      unawaited(_cargarMarcadores());
+    });
+  }
+
+  void _recibirMarcador(PostgresChangePayload cambio) {
+    if (!mounted || cambio.table != MarcadoresSolicitudRepository.tabla) return;
+    final borrado = cambio.eventType == PostgresChangeEvent.delete;
+    final fila = borrado ? cambio.oldRecord : cambio.newRecord;
+    final id = fila['solicitud_id'];
+    _avisarAgenda(id is String ? id : null);
+    if (_marcadoresListos && id is String) {
+      if (borrado) {
+        ++_versionCargaMarcadores;
+        setState(() => _marcadores.remove(id));
+      } else if (fila['version'] is num) {
+        _actualizarMarcador(id, MarcadoresSolicitud.fromJson(fila));
+      }
+    }
+    _programarRecargaMarcadores();
+  }
+
+  void _actualizarMarcador(String id, MarcadoresSolicitud resultado) {
+    final actual = _marcadores[id];
+    if (actual != null && actual.version >= resultado.version) return;
+    ++_versionCargaMarcadores;
+    setState(() => _marcadores[id] = resultado);
+  }
+
+  Future<void> _cargarMarcadores() async {
+    final carga = ++_versionCargaMarcadores;
+    try {
+      final resultado = await _repositorioMarcadores.listar();
+      if (!mounted || carga != _versionCargaMarcadores) return;
+      setState(() {
+        _marcadores = resultado;
+        _marcadoresListos = true;
+        _errorMarcadores = false;
+      });
+    } catch (error) {
+      if (!mounted || carga != _versionCargaMarcadores) return;
+      if (error is PostgrestException && error.code == 'PGRST205') return;
+      setState(() => _errorMarcadores = true);
+    }
+  }
+
+  Future<void> _cambiarMarcador(String id, MarcadorSolicitud tipo,
+      {MarcadoresSolicitud? estadoAgenda}) async {
+    if (_marcadoresGuardando.contains(id)) return;
+    final inicial =
+        estadoAgenda ?? _marcadores[id] ?? const MarcadoresSolicitud();
+    final activar = !inicial.activo(tipo);
+    final motivo = await showDialog<String>(
+      context: context,
+      builder: (_) => _MotivoMarcadorDialog(tipo: tipo, activar: activar),
+    );
+    if (!mounted || motivo == null || _marcadoresGuardando.contains(id)) {
+      return;
+    }
+    setState(() {
+      _marcadoresGuardando.add(id);
+      _erroresMarcador.remove(id);
+    });
+    try {
+      final resultado = await _repositorioMarcadores.guardar(
+        solicitudId: id,
+        marcador: tipo,
+        activo: activar,
+        version: inicial.version,
+        motivo: motivo.isEmpty ? null : motivo,
+      );
+      if (!mounted) return;
+      _actualizarMarcador(id, resultado);
+      _programarRecargaMarcadores();
+      _avisarAgenda(id);
+    } catch (error) {
+      if (!mounted) return;
+      final conflicto = error is FunctionException && error.status == 409;
+      if (conflicto) {
+        _programarRecargaMarcadores();
+        _avisarAgenda(id);
+      }
+      setState(() {
+        _erroresMarcador[id] = conflicto
+            ? 'Los marcadores cambiaron. Revisa la fila y vuelve a intentar.'
+            : 'No se pudo guardar el marcador. Intenta de nuevo.';
+      });
+    } finally {
+      if (mounted) setState(() => _marcadoresGuardando.remove(id));
+    }
+  }
+
   // -- Filter logic -----------------------------------------------------------
 
-  List<VwSolicitudesServiciosCompletaRow> _applyFilters({
-    required List<VwSolicitudesServiciosCompletaRow> allData,
-    required List<VwSolicitudesServiciosCompletaRow> searchFiltered,
-  }) {
+  static String _normalizarBusqueda(String? texto) =>
+      _normCompare(texto).replaceAll(_espaciosBusqueda, ' ');
+
+  void _onSearchChanged(String _) {
+    final paginator = _model.paginatedDataTableController.paginatorController;
+    if (paginator.isAttached) paginator.goToFirstPage();
+    setState(() => _agendaActiva = false);
+  }
+
+  List<VwSolicitudesServiciosCompletaRow> _applyFilters(
+    List<VwSolicitudesServiciosCompletaRow> allData,
+  ) {
     final estadoSel = _trimOrNull(_model.dropDownValue1);
     final servicioSel = _trimOrNull(_model.dropDownValue2);
     final ciudadSel = _trimOrNull(_model.dropDownValue3);
     final estadoKey = estadoSel != null ? _normCompare(estadoSel) : null;
-    final servicioKey =
-        servicioSel != null ? _normCompare(servicioSel) : null;
+    final servicioKey = servicioSel != null ? _normCompare(servicioSel) : null;
     final ciudadKey = ciudadSel != null ? _normCompare(ciudadSel) : null;
 
-    final hasText = _model.textController.text.trim().isNotEmpty;
-
     Iterable<VwSolicitudesServiciosCompletaRow> result = allData;
-
-    if (hasText) {
-      final allowedIds =
-          searchFiltered.map((e) => e.solicitudId).whereType<String>().toSet();
+    final busqueda = _normalizarBusqueda(_model.textController?.text);
+    if (busqueda.isNotEmpty) {
+      final ticket = busqueda.startsWith('#')
+          ? busqueda.substring(1).trimLeft()
+          : busqueda;
       result = result.where(
-        (e) => e.solicitudId != null && allowedIds.contains(e.solicitudId!),
+        (row) =>
+            _normalizarBusqueda(row.clienteNombreCompleto).contains(busqueda) ||
+            _normalizarBusqueda(row.proveedorNombreCompleto)
+                .contains(busqueda) ||
+            (ticket.isNotEmpty &&
+                (row.ticket?.toString().contains(ticket) ?? false)),
       );
     }
     if (estadoKey != null) {
       result = result.where(
-        (e) => _normCompare(estadoSolicitudParaFiltro(e.estadoSolicitud)) == estadoKey,
+        (e) =>
+            _normCompare(estadoSolicitudParaFiltro(e.estadoSolicitud)) ==
+            estadoKey,
       );
     }
     if (servicioKey != null) {
@@ -168,6 +388,24 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
       );
     }
 
+    result = result.where((row) => cumpleFiltrosSolicitud(
+          row,
+          pago: _filtroPago,
+          facturacion: _filtroFacturacion,
+          fe: _filtroFe,
+          origen: _filtroOrigen,
+          facturada: row.facturadoEn != null ||
+              _facturasRegistradas.containsKey(row.solicitudId),
+          whatsappConfirmado: _confirmacionesWhatsApp.value[row.solicitudId] ==
+                  EstadoConfirmacionWhatsApp.confirmada
+              ? true
+              : row.whatsappConfirmado,
+        ));
+    if (_filtroMarcador != null) {
+      result = result.where((row) =>
+          (_marcadores[row.solicitudId] ?? const MarcadoresSolicitud())
+              .cumpleFiltro(_filtroMarcador));
+    }
     var list = result.toList();
 
     if (_model.dateStart != null && _model.dateEnd != null) {
@@ -292,10 +530,12 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
 
   Future<void> _onViewDetails(
       BuildContext context, VwSolicitudesServiciosCompletaRow item) async {
+    _suscribirAgenda();
     await showCenteredDialog(
       context,
       DetalleSolicitudWidget(
         solicitudId: item.solicitudId!,
+        cambios: _cambiosAgenda.stream,
         onEditar: () async {
           Navigator.of(context).pop();
           if (!context.mounted) return;
@@ -320,10 +560,36 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
 
   void _refrescarClientes() {
     if (!mounted) return;
-    safeSetState(() {
-      _model.requestCompleter = null;
-      _model.containerSupabaseStream = null;
-    });
+    safeSetState(() => _model.containerSupabaseStream = null);
+    _avisarAgenda();
+  }
+
+  Future<void> _abrirClienteAgenda(String id) async {
+    try {
+      final perfiles = await UsuariosTable().querySingleRow(
+        queryFn: (q) => q.eqOrNull('id', id),
+      );
+      if (!mounted) return;
+      final perfil = perfiles.firstOrNull;
+      if (perfil == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Cliente no encontrado.')),
+        );
+        return;
+      }
+      final cambio = await showMapSafeDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => EditarClienteModal(perfil: perfil),
+      );
+      if (cambio == true) _refrescarClientes();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo cargar el perfil.')),
+        );
+      }
+    }
   }
 
   Future<void> _onMarkPaymentReceived(
@@ -343,10 +609,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
       await registrarPagoRecibidoQr(solicitudId);
 
       if (!mounted) return;
-      safeSetState(() {
-        _model.requestCompleter = null;
-        _model.containerSupabaseStream = null;
-      });
+      _refrescarClientes();
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Pago marcado como recibido.')),
       );
@@ -362,6 +625,168 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
         safeSetState(() => _paymentUpdatesInProgress.remove(solicitudId));
       }
     }
+  }
+
+  Future<String?> _pedirMotivoCorreccionPagoQr(BuildContext context) async {
+    final formKey = GlobalKey<FormState>();
+    var motivo = '';
+    return showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Corregir pago QR'),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Confirma que quieres corregir el registro del pago QR.',
+              ),
+              const SizedBox(height: 16.0),
+              TextFormField(
+                autofocus: true,
+                minLines: 2,
+                maxLines: 4,
+                maxLength: 500,
+                onChanged: (value) => motivo = value,
+                decoration: const InputDecoration(
+                  labelText: 'Motivo de la corrección (opcional)',
+                  hintText: 'Por ejemplo: se marcó por error',
+                  border: OutlineInputBorder(),
+                ),
+                validator: (value) {
+                  final motivoIngresado = value?.trim() ?? '';
+                  if (motivoIngresado.isNotEmpty &&
+                      motivoIngresado.length < 3) {
+                    return 'Escribe un motivo de al menos 3 caracteres.';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (formKey.currentState?.validate() ?? false) {
+                Navigator.pop(dialogContext, motivo.trim());
+              }
+            },
+            child: const Text('Corregir pago'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _onUndoPaymentReceivedQr(
+    VwSolicitudesServiciosCompletaRow item,
+  ) async {
+    final solicitudId = item.solicitudId;
+    if (solicitudId == null ||
+        solicitudId.isEmpty ||
+        !isPaymentReceived(item.estadoPago) ||
+        item.pagoQrRegistrado != true ||
+        _paymentUpdatesInProgress.contains(solicitudId)) {
+      return;
+    }
+
+    final motivo = await _pedirMotivoCorreccionPagoQr(context);
+    if (motivo == null || !mounted) return;
+
+    safeSetState(() => _paymentUpdatesInProgress.add(solicitudId));
+    try {
+      await anularPagoRecibidoQr(solicitudId, motivo: motivo);
+
+      if (!mounted) return;
+      _refrescarClientes();
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Corrección del pago QR registrada.')),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'No se pudo corregir el pago. Actualiza la solicitud e inténtalo de nuevo.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) {
+        safeSetState(() => _paymentUpdatesInProgress.remove(solicitudId));
+      }
+    }
+  }
+
+  Future<void> _confirmarWhatsApp(String solicitudId) async {
+    if (_confirmacionesWhatsApp.value.containsKey(solicitudId)) return;
+    _confirmacionesWhatsApp.value = {
+      ..._confirmacionesWhatsApp.value,
+      solicitudId: EstadoConfirmacionWhatsApp.guardando,
+    };
+    try {
+      await SupaFlow.client.functions.invoke('solicitudes-finanzas', body: {
+        'accion': 'confirmar_whatsapp',
+        'id': solicitudId,
+      });
+      if (!mounted) return;
+      _confirmacionesWhatsApp.value = {
+        ..._confirmacionesWhatsApp.value,
+        solicitudId: EstadoConfirmacionWhatsApp.confirmada,
+      };
+      setState(() {});
+      _avisarAgenda(solicitudId);
+    } catch (_) {
+      if (!mounted) return;
+      _confirmacionesWhatsApp.value = {..._confirmacionesWhatsApp.value}
+        ..remove(solicitudId);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo confirmar por WhatsApp.')),
+      );
+    }
+  }
+
+  Future<void> _enviarPerfil(VwSolicitudesServiciosCompletaRow item) async {
+    final solicitudId = item.solicitudId;
+    final profesionalId = item.profesionalId;
+    if (solicitudId == null ||
+        profesionalId == null ||
+        _enviandoPerfiles.contains(solicitudId)) {
+      return;
+    }
+
+    setState(() => _enviandoPerfiles.add(solicitudId));
+    String mensaje;
+    try {
+      await SupaFlow.client.functions.invoke('solicitudes-finanzas', body: {
+        'accion': 'perfil_sprint4',
+        'id': solicitudId,
+        'publicacion_id': item.getField<String>('publicacion_id'),
+        'profesional_id': profesionalId,
+      });
+      mensaje = 'Perfil enviado al cliente.';
+    } on FunctionException catch (error) {
+      mensaje = error.status == 409
+          ? 'La asignación cambió. Revisa el proveedor de la solicitud.'
+          : 'No se pudo enviar el perfil. Intenta nuevamente.';
+    } catch (_) {
+      mensaje = 'No se pudo enviar el perfil. Intenta nuevamente.';
+    }
+    if (!mounted) return;
+    setState(() {
+      _enviandoPerfiles.remove(solicitudId);
+      _model.containerSupabaseStream = null;
+    });
+    _avisarAgenda(solicitudId);
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(mensaje)));
   }
 
   // -- Build ------------------------------------------------------------------
@@ -391,7 +816,51 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
                   child: MenuWidget(),
                 ),
                 Expanded(
-                  child: _buildDataPipeline(),
+                  child: Column(children: [
+                    _buildHeaderBar(context),
+                    Expanded(
+                        child: IndexedStack(
+                      index: _agendaActiva ? 1 : 0,
+                      sizing: StackFit.expand,
+                      children: [
+                        _buildDataPipeline(),
+                        if (_agendaVisitada)
+                          AgendaDiaWidget(
+                            activa: _agendaActiva,
+                            cambios: _cambiosAgenda.stream,
+                            onHoraGuardada: (id) {
+                              _avisarAgenda(id);
+                              _programarRecargaSolicitudes();
+                            },
+                            encabezado: (descarga) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (!MenuWidget.breadcrumbEnBarraSuperior(
+                                    context))
+                                  _buildBreadcrumb(context),
+                                _buildTitleRow(context,
+                                    descarga: descarga, agenda: true),
+                                _buildPestanas(),
+                              ],
+                            ),
+                            abrirDetalles: (item) =>
+                                _onViewDetails(context, item),
+                            abrirCliente: _abrirClienteAgenda,
+                            enviarPerfil: _enviarPerfil,
+                            enviandoPerfiles: _enviandoPerfiles,
+                            confirmarWhatsApp: _confirmarWhatsApp,
+                            confirmaciones: _confirmacionesWhatsApp,
+                            cambiarMarcador: (id, tipo, estado) =>
+                                _cambiarMarcador(id, tipo,
+                                    estadoAgenda: estado),
+                            marcadoresGuardando: _marcadoresGuardando,
+                            erroresMarcador: _erroresMarcador,
+                          )
+                        else
+                          const SizedBox.shrink(),
+                      ],
+                    )),
+                  ]),
                 ),
               ],
             ),
@@ -401,58 +870,63 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
     );
   }
 
-  Widget _buildDataPipeline() {
-    return FutureBuilder<List<VwSolicitudesServiciosCompletaRow>>(
-      future: (_model.requestCompleter ??=
-              Completer<List<VwSolicitudesServiciosCompletaRow>>()
-                ..complete(VwSolicitudesServiciosCompletaTable().queryRows(
-                  queryFn: (q) => q
-                      .ilike('cliente_nombre_completo',
-                          '%${_model.textController.text}%')
-                      .order('fecha'),
-                )))
-          .future,
-      builder: (context, searchSnap) {
-        if (_errorActualizacion != null || searchSnap.hasError) {
-          return _buildLoadError();
+  Future<List<VwSolicitudesServiciosCompletaRow>>
+      _leerSolicitudesPaginadas() async {
+    const bloque = 500;
+    final solicitudes = <String, VwSolicitudesServiciosCompletaRow>{};
+    for (var desde = 0;; desde += bloque) {
+      final filas = await SupaFlow.client
+          .from('vw_solicitudes_servicios_completa')
+          .select()
+          .order('solicitud_id')
+          .order('subcategoria_id')
+          .order('categoria_id')
+          .range(desde, desde + bloque - 1);
+      final ids =
+          filas.map((fila) => fila['solicitud_id']).whereType<String>().toSet();
+      if (ids.isNotEmpty) {
+        try {
+          final horas = await const AgendaSolicitudesRepository()
+              .leerAceptaciones(ids.toList());
+          for (final fila in filas) {
+            fila['agenda_aceptacion_en'] = horas[fila['solicitud_id']];
+          }
+        } catch (_) {
+          // La lista sigue disponible si falla esta información complementaria.
         }
-        if (!searchSnap.hasData) {
+      }
+      for (final fila in filas) {
+        solicitudes.putIfAbsent(fila['solicitud_id'] as String,
+            () => VwSolicitudesServiciosCompletaRow(fila));
+      }
+      if (filas.length < bloque) return solicitudes.values.toList();
+    }
+  }
+
+  Widget _buildDataPipeline() {
+    return StreamBuilder<List<VwSolicitudesServiciosCompletaRow>>(
+      stream: _model.containerSupabaseStream ??=
+          Stream.fromFuture(_leerSolicitudesPaginadas()),
+      builder: (context, snapshot) {
+        if (!snapshot.hasData) {
+          if (snapshot.hasError) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: _buildPestanas(),
+                ),
+                Expanded(child: _buildLoadError()),
+              ],
+            );
+          }
           return SolicitudesLoadingSkeleton(
-            showFinancials: SupaFlow.finanzasV1Habilitadas,
-            topBar: _buildHeaderBar(context),
+            showFinancials: false,
+            tabs: _buildPestanas(),
           );
         }
-        final searchRows = searchSnap.data!;
-
-        return StreamBuilder<List<VwSolicitudesServiciosCompletaRow>>(
-          stream: _model.containerSupabaseStream ??= SupaFlow.client
-              .from("vw_solicitudes_servicios_completa")
-              .stream(primaryKey: [
-                'solicitud_id',
-                'subcategoria_id',
-                'categoria_id'
-              ])
-              .order('fecha')
-              .map((list) => list
-                  .map((item) => VwSolicitudesServiciosCompletaRow(item))
-                  .toList()),
-          builder: (context, streamSnap) {
-            if (streamSnap.hasError) return _buildLoadError();
-            if (!streamSnap.hasData) {
-              return SolicitudesLoadingSkeleton(
-                showFinancials: SupaFlow.finanzasV1Habilitadas,
-                topBar: _buildHeaderBar(context),
-              );
-            }
-            final allData = streamSnap.data!;
-
-            return _buildPageContent(
-              context,
-              allData: allData,
-              searchFiltered: searchRows,
-            );
-          },
-        );
+        return _buildPageContent(context, allData: snapshot.data!);
       },
     );
   }
@@ -473,11 +947,8 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
             FilledButton.icon(
               style: FilledButton.styleFrom(
                   backgroundColor: FlutterFlowTheme.of(context).primary),
-              onPressed: () => safeSetState(() {
-                _errorActualizacion = null;
-                _model.requestCompleter = null;
-                _model.containerSupabaseStream = null;
-              }),
+              onPressed: () =>
+                  setState(() => _model.containerSupabaseStream = null),
               icon: const Icon(Icons.refresh),
               label: const Text('Reintentar'),
             ),
@@ -490,12 +961,8 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
   Widget _buildPageContent(
     BuildContext context, {
     required List<VwSolicitudesServiciosCompletaRow> allData,
-    required List<VwSolicitudesServiciosCompletaRow> searchFiltered,
   }) {
-    final solicitudesDatos = _applyFilters(
-      allData: allData,
-      searchFiltered: searchFiltered,
-    );
+    final solicitudesDatos = _applyFilters(allData);
     final tabla = SolicitudesDataTable(
       data: solicitudesDatos,
       controller: _model.paginatedDataTableController,
@@ -505,20 +972,41 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
       onViewDetails: (item) => _onViewDetails(context, item),
       onEdit: (item) => _onEdit(context, item),
       onMarkPaymentReceived: (item) => _onMarkPaymentReceived(context, item),
+      onUndoPaymentReceivedQr: _onUndoPaymentReceivedQr,
       updatingPaymentIds: _paymentUpdatesInProgress,
+      onEnviarPerfil: _enviarPerfil,
+      enviandoPerfiles: _enviandoPerfiles,
+      confirmacionesWhatsApp: _confirmacionesWhatsApp,
+      onConfirmarWhatsApp: _confirmarWhatsApp,
+      facturasRegistradas: _facturasRegistradas,
+      facturasGuardando: _facturasGuardando,
+      onFacturar: _facturar,
+      marcadores: _marcadores,
+      marcadoresGuardando: _marcadoresGuardando,
+      erroresMarcador: _erroresMarcador,
+      onCambiarMarcador: _marcadoresListos ? _cambiarMarcador : null,
+      // Se oculta el resumen financiero. La tabla conserva su contador de
+      // solicitudes cuando este widget es null.
+      resumenFinanciero: null,
     );
 
     return LayoutBuilder(builder: (context, viewport) {
-      final horizontal =
-          AdminPageSpacing.horizontalForWidth(viewport.maxWidth);
+      final horizontal = AdminPageSpacing.horizontalForWidth(viewport.maxWidth);
       return CustomScrollView(slivers: [
-        SliverToBoxAdapter(child: _buildHeaderBar(context)),
         SliverPadding(
           padding: EdgeInsets.fromLTRB(horizontal, 16, horizontal, 0),
           sliver: SliverList.list(children: [
             if (!MenuWidget.breadcrumbEnBarraSuperior(context))
               _buildBreadcrumb(context),
-            _buildTitleRow(context, solicitudesDatos),
+            _buildTitleRow(
+              context,
+              descarga: DescargarExcelButton(
+                cantidad: solicitudesDatos.length,
+                descargar: () => const SolicitudesExcelRepository()
+                    .descargarSolicitudes(solicitudesDatos),
+              ),
+            ),
+            _buildPestanas(),
             Padding(
               padding:
                   const EdgeInsetsDirectional.fromSTEB(0.0, 24.0, 0.0, 0.0),
@@ -532,6 +1020,23 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
                 dateStart: _model.dateStart,
                 dateEnd: _model.dateEnd,
                 resultCount: solicitudesDatos.length,
+                mostrarMas: _mostrarMasFiltros,
+                onMostrarMas: () =>
+                    setState(() => _mostrarMasFiltros = !_mostrarMasFiltros),
+                pago: _filtroPago,
+                facturacion: _filtroFacturacion,
+                fe: _filtroFe,
+                origen: _filtroOrigen,
+                marcador: _filtroMarcador,
+                onMarcadorChanged: _marcadoresListos
+                    ? (value) => setState(() => _filtroMarcador = value)
+                    : null,
+                onPagoChanged: (value) => setState(() => _filtroPago = value),
+                onFacturacionChanged: (value) =>
+                    setState(() => _filtroFacturacion = value),
+                onFeChanged: (value) => setState(() => _filtroFe = value),
+                onOrigenChanged: (value) =>
+                    setState(() => _filtroOrigen = value),
                 onEstadoChanged: (val) =>
                     safeSetState(() => _model.dropDownValue1 = val),
                 onServicioChanged: (val) =>
@@ -548,20 +1053,49 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
                   _model.dateEnd = null;
                   _model.datePicked = null;
                 }),
+                onLimpiarTodos: () => safeSetState(() {
+                  _model.dropDownValue1 = null;
+                  _model.dropDownValue2 = null;
+                  _model.dropDownValue3 = null;
+                  _model.dateStart = null;
+                  _model.dateEnd = null;
+                  _model.datePicked = null;
+                  _filtroPago = null;
+                  _filtroFacturacion = null;
+                  _filtroFe = null;
+                  _filtroOrigen = null;
+                  _filtroMarcador = null;
+                }),
               ),
             ),
+            if (_errorMarcadores)
+              Row(children: [
+                const Flexible(
+                    child: Text('No se pudieron actualizar los marcadores.')),
+                TextButton(
+                  onPressed: _cargarMarcadores,
+                  child: const Text('Reintentar marcadores'),
+                ),
+              ]),
           ]),
         ),
-        if (SupaFlow.finanzasV1Habilitadas)
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 8),
-            sliver: SliverToBoxAdapter(
-                child: ResumenFinanzasPeriodo(
-                    key: ValueKey(
-                        '${_model.dateStart}:${_model.dateEnd}:${allData.map((r) => '${r.solicitudId}:${r.finanzasRevision}:${r.estadoPago}').join(',')}'),
-                    inicio: _model.dateStart,
-                    fin: _model.dateEnd)),
+        /*
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 10),
+          sliver: SliverToBoxAdapter(
+            child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
+                  const Icon(Icons.receipt_long_outlined, size: 18),
+                  Expanded(
+                      child: Text(
+                          'Ticket verde: facturada · FE: factura personalizada',
+                          style: FlutterFlowTheme.of(context).bodySmall)),
+                ]),
           ),
+        ),
+        */
         SliverPadding(
           padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 8),
           sliver: SliverLayoutBuilder(builder: (context, constraints) {
@@ -662,66 +1196,69 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
             ),
           ],
           Expanded(
-            child: Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: Padding(
-                padding: EdgeInsetsDirectional.fromSTEB(
-                    horizontal, 0.0, 12.0, 0.0),
-                child: AdminHeaderSearchWidth(
-              child: TextFormField(
-                controller: _model.textController,
-                focusNode: _model.textFieldFocusNode,
-                onChanged: (_) => EasyDebounce.debounce(
-                  '_model.textController',
-                  const Duration(milliseconds: 2000),
-                  () async {
-                    safeSetState(() => _model.requestCompleter = null);
-                    await _model.waitForRequestCompleted();
-                  },
-                ),
-                autofocus: false,
-                obscureText: false,
-                decoration: decorarInputHulp(context, InputDecoration(
-                  isDense: true,
-                  hintText: 'Buscar solicitud',
-                  hintStyle: FlutterFlowTheme.of(context).labelMedium.override(
-                        font: GoogleFonts.inter(),
-                        color: FlutterFlowTheme.of(context).secondary,
-                        fontSize: 16.0,
-                        letterSpacing: 0.0,
+              child: Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(
+                        horizontal, 0.0, 12.0, 0.0),
+                    child: AdminHeaderSearchWidth(
+                      child: TextFormField(
+                        controller: _model.textController,
+                        focusNode: _model.textFieldFocusNode,
+                        onChanged: _onSearchChanged,
+                        autofocus: false,
+                        obscureText: false,
+                        decoration: decorarInputHulp(
+                            context,
+                            InputDecoration(
+                              isDense: true,
+                              hintText: 'Ticket, cliente o proveedor',
+                              hintStyle: FlutterFlowTheme.of(context)
+                                  .labelMedium
+                                  .override(
+                                    font: GoogleFonts.inter(),
+                                    color:
+                                        FlutterFlowTheme.of(context).secondary,
+                                    fontSize: 16.0,
+                                    letterSpacing: 0.0,
+                                  ),
+                              enabledBorder: OutlineInputBorder(
+                                borderSide: const BorderSide(
+                                    color: Color(0xFF8A8A8A), width: 0.5),
+                                borderRadius: BorderRadius.circular(8.0),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderSide: const BorderSide(
+                                    color: Color(0x00000000), width: 0.5),
+                                borderRadius: BorderRadius.circular(8.0),
+                              ),
+                              errorBorder: OutlineInputBorder(
+                                borderSide: BorderSide(
+                                    color: FlutterFlowTheme.of(context).error,
+                                    width: 0.5),
+                                borderRadius: BorderRadius.circular(8.0),
+                              ),
+                              focusedErrorBorder: OutlineInputBorder(
+                                borderSide: BorderSide(
+                                    color: FlutterFlowTheme.of(context).error,
+                                    width: 0.5),
+                                borderRadius: BorderRadius.circular(8.0),
+                              ),
+                              filled: true,
+                              fillColor: FlutterFlowTheme.of(context)
+                                  .secondaryBackground,
+                            ),
+                            busqueda: true),
+                        style: FlutterFlowTheme.of(context).bodyMedium.override(
+                              font: GoogleFonts.inter(),
+                              letterSpacing: 0.0,
+                            ),
+                        cursorColor: FlutterFlowTheme.of(context).primaryText,
+                        validator:
+                            _model.textControllerValidator.asValidator(context),
                       ),
-                  enabledBorder: OutlineInputBorder(
-                    borderSide:
-                        const BorderSide(color: Color(0xFF8A8A8A), width: 0.5),
-                    borderRadius: BorderRadius.circular(8.0),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderSide:
-                        const BorderSide(color: Color(0x00000000), width: 0.5),
-                    borderRadius: BorderRadius.circular(8.0),
-                  ),
-                  errorBorder: OutlineInputBorder(
-                    borderSide: BorderSide(
-                        color: FlutterFlowTheme.of(context).error, width: 0.5),
-                    borderRadius: BorderRadius.circular(8.0),
-                  ),
-                  focusedErrorBorder: OutlineInputBorder(
-                    borderSide: BorderSide(
-                        color: FlutterFlowTheme.of(context).error, width: 0.5),
-                    borderRadius: BorderRadius.circular(8.0),
-                  ),
-                  filled: true,
-                  fillColor: FlutterFlowTheme.of(context).secondaryBackground,
-                )),
-                style: FlutterFlowTheme.of(context).bodyMedium.override(
-                      font: GoogleFonts.inter(),
-                      letterSpacing: 0.0,
                     ),
-                cursorColor: FlutterFlowTheme.of(context).primaryText,
-                validator: _model.textControllerValidator.asValidator(context),
-              ),
-            ),
-                ))),
+                  ))),
           Padding(
             padding:
                 EdgeInsetsDirectional.fromSTEB(16.0, 12.0, horizontal, 12.0),
@@ -771,7 +1308,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
   }
 
   Widget _buildTitleRow(BuildContext context,
-      List<VwSolicitudesServiciosCompletaRow> solicitudesDatos) {
+      {required Widget descarga, bool agenda = false}) {
     return Padding(
       padding: const EdgeInsetsDirectional.fromSTEB(0.0, 16.0, 0.0, 0.0),
       child: Wrap(
@@ -795,64 +1332,48 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              FlutterFlowDropDown<String>(
-                controller: _model.dropDownOrdenValueController ??=
-                    FormFieldController<String>(
-                  _model.dropDownOrdenValue ??= _ticketDescendente,
-                ),
-                options: const [
-                  'Recientes primero',
-                  'Antiguos primero',
-                  'Ticket ascendente',
-                  _ticketDescendente,
-                ],
-                onChanged: (val) =>
-                    safeSetState(() => _model.dropDownOrdenValue = val),
-                width: 200.0,
-                height: 40.0,
-                textStyle: FlutterFlowTheme.of(context).bodyMedium.override(
-                      font: GoogleFonts.inter(),
-                      letterSpacing: 0.0,
-                    ),
-                hintText: 'Ordenar',
-                icon: Icon(Icons.keyboard_arrow_down_rounded,
-                    color: FlutterFlowTheme.of(context).secondaryText,
-                    size: 24.0),
-                fillColor: FlutterFlowTheme.of(context).secondaryBackground,
-                elevation: 2.0,
-                borderColor: Colors.transparent,
-                borderWidth: 0.0,
-                borderRadius: 8.0,
-                margin:
-                    const EdgeInsetsDirectional.fromSTEB(12.0, 0.0, 12.0, 0.0),
-                hidesUnderline: true,
-                isOverButton: false,
-                isSearchable: false,
-                isMultiSelect: false,
-              ),
-              if (SupaFlow.finanzasV1Habilitadas)
-                SizedBox(
-                  height: 40.0,
-                  child: OutlinedButton.icon(
-                    onPressed: () async {
-                      try {
-                        await exportarSolicitudesExcel(solicitudesDatos);
-                      } catch (error) {
-                        if (!context.mounted) return;
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                              content: Text('No se pudo exportar: $error')),
-                        );
-                      }
-                    },
-                    icon: const Icon(Icons.download_outlined),
-                    label: const Text('Excel'),
+              if (!agenda)
+                FlutterFlowDropDown<String>(
+                  controller: _model.dropDownOrdenValueController ??=
+                      FormFieldController<String>(
+                    _model.dropDownOrdenValue ??= _ticketDescendente,
                   ),
+                  options: const [
+                    'Recientes primero',
+                    'Antiguos primero',
+                    'Ticket ascendente',
+                    _ticketDescendente,
+                  ],
+                  onChanged: (val) =>
+                      safeSetState(() => _model.dropDownOrdenValue = val),
+                  width: 200.0,
+                  height: 40.0,
+                  textStyle: FlutterFlowTheme.of(context).bodyMedium.override(
+                        font: GoogleFonts.inter(),
+                        letterSpacing: 0.0,
+                      ),
+                  hintText: 'Ordenar',
+                  icon: Icon(Icons.keyboard_arrow_down_rounded,
+                      color: FlutterFlowTheme.of(context).secondaryText,
+                      size: 24.0),
+                  fillColor: FlutterFlowTheme.of(context).secondaryBackground,
+                  elevation: 2.0,
+                  borderColor: Colors.transparent,
+                  borderWidth: 0.0,
+                  borderRadius: 8.0,
+                  margin: const EdgeInsetsDirectional.fromSTEB(
+                      12.0, 0.0, 12.0, 0.0),
+                  hidesUnderline: true,
+                  isOverButton: false,
+                  isSearchable: false,
+                  isMultiSelect: false,
                 ),
+              descarga,
               Builder(
                 builder: (context) => FFButtonWidget(
                   onPressed: () async {
                     await showCenteredDialog(context, CrearSolicitudWidget());
+                    if (mounted) _refrescarClientes();
                   },
                   text: '+ Nueva solicitud',
                   options: FFButtonOptions(
@@ -876,6 +1397,100 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildPestanas() {
+    final tema = FlutterFlowTheme.of(context);
+    return Container(
+      margin: const EdgeInsets.only(top: 8),
+      decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: tema.alternate))),
+      child: Wrap(children: [
+        for (final (agenda, texto) in [
+          (false, 'Todas las solicitudes'),
+          (true, 'Agenda del día')
+        ])
+          Semantics(
+            selected: agenda == _agendaActiva,
+            child: Container(
+              decoration: BoxDecoration(
+                  border: Border(
+                      bottom: BorderSide(
+                width: 3,
+                color:
+                    agenda == _agendaActiva ? tema.primary : Colors.transparent,
+              ))),
+              child: TextButton(
+                onPressed: () {
+                  if (agenda == _agendaActiva) return;
+                  if (agenda) _suscribirAgenda();
+                  setState(() {
+                    _agendaActiva = agenda;
+                    _agendaVisitada = _agendaVisitada || agenda;
+                  });
+                },
+                style: TextButton.styleFrom(
+                  shape: const RoundedRectangleBorder(),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 18, vertical: 10),
+                  foregroundColor:
+                      agenda == _agendaActiva ? tema.primary : tema.primaryText,
+                  textStyle: tema.bodyMedium.copyWith(
+                      fontWeight: agenda == _agendaActiva
+                          ? FontWeight.w700
+                          : FontWeight.w500),
+                ),
+                child: Text(texto),
+              ),
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+class _MotivoMarcadorDialog extends StatefulWidget {
+  const _MotivoMarcadorDialog({required this.tipo, required this.activar});
+
+  final MarcadorSolicitud tipo;
+  final bool activar;
+
+  @override
+  State<_MotivoMarcadorDialog> createState() => _MotivoMarcadorDialogState();
+}
+
+class _MotivoMarcadorDialogState extends State<_MotivoMarcadorDialog> {
+  String _motivo = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final accion = widget.activar ? 'Activar' : 'Retirar';
+    return AlertDialog(
+      title: Text('$accion ${widget.tipo.etiqueta}'),
+      content: SizedBox(
+        width: 360,
+        child: TextField(
+          autofocus: true,
+          maxLength: 500,
+          minLines: 2,
+          maxLines: 3,
+          decoration: const InputDecoration(
+            labelText: 'Motivo (opcional)',
+          ),
+          onChanged: (texto) => _motivo = texto,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _motivo.trim()),
+          child: const Text('Guardar'),
+        ),
+      ],
     );
   }
 }

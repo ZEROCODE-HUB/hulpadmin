@@ -43,7 +43,8 @@ class CrearSolicitudWidget extends StatefulWidget {
 
 class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
   late CrearSolicitudModel _model;
-  String? _tipoAsignacion;
+  String? _tipoAsignacionSeleccionada;
+  String get _tipoAsignacion => _tipoAsignacionSeleccionada ?? 'abierta';
   bool _tipoAsignacionSugeridoPorHistorial = false;
   final _finanzasKey = GlobalKey<SolicitudFinanzasFormState>();
   final _buscadorClienteKey = GlobalKey<BuscadorClienteDireccionesState>();
@@ -53,8 +54,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
   int _revisionDirecciones = 0;
   int _revisionHistorial = 0;
   String _clienteNombre = '';
-  Future<List<UsuariosRow>>? _clientesRequest;
-  final _clientesAgregados = <String, UsuariosRow>{};
+  UsuariosRow? _clienteSeleccionado;
   final _fechaHoraKey = GlobalKey<FechaHoraSolicitudWidgetState>();
   DateTime? _selectedServiceDate;
   DateTime? _selectedServiceTime;
@@ -127,7 +127,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
 
   void _limpiarSugerenciasDelHistorial() {
     if (_tipoAsignacionSugeridoPorHistorial) {
-      _tipoAsignacion = null;
+      _tipoAsignacionSeleccionada = null;
       _tipoAsignacionSugeridoPorHistorial = false;
     }
     _direccionSugeridaPorHistorial = false;
@@ -176,13 +176,13 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
     }
   }
 
-  void _seleccionarCliente(String? usuarioId, List<UsuariosRow> usuarios) {
-    final cliente =
-        usuarios.where((usuario) => usuario.id == usuarioId).firstOrNull;
+  void _seleccionarCliente(UsuariosRow cliente) {
+    final usuarioId = cliente.id;
     safeSetState(() {
       _limpiarSugerenciasDelHistorial();
+      _clienteSeleccionado = cliente;
       _model.usuarioSeleccionadoValue = usuarioId;
-      _clienteNombre = [cliente?.nombres, cliente?.apellidos]
+      _clienteNombre = [cliente.nombres, cliente.apellidos]
           .whereType<String>()
           .where((v) => v.trim().isNotEmpty)
           .join(' ');
@@ -215,7 +215,6 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
       }
     });
 
-    if (cliente == null) return;
     _aplicarCiudadCliente(cliente);
   }
 
@@ -321,6 +320,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
     safeSetState(() {
       _limpiarSugerenciasDelHistorial();
       _revisionHistorial++;
+      _clienteSeleccionado = null;
       _model.usuarioSeleccionadoValue = null;
       _clienteNombre = '';
       _direccionGuardada = null;
@@ -371,7 +371,8 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
       final tipoGuardado = referencia.getField<String>('tipo_asignacion');
       // Las solicitudes anteriores a Sprint 4 usan la misma regla de la
       // migración: con profesional eran directas, y sin él eran abiertas.
-      final tipoHistorico = tiposAsignacionSprint4.containsKey(tipoGuardado)
+      final tipoHistorico = tipoGuardado != 'sin_asignar' &&
+              tiposAsignacionSprint4.containsKey(tipoGuardado)
           ? tipoGuardado!
           : (referencia.profesionalId?.isNotEmpty ?? false)
               ? 'directa'
@@ -391,8 +392,9 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
               .firstOrNull;
 
       safeSetState(() {
-        if (_tipoAsignacion == null || _tipoAsignacionSugeridoPorHistorial) {
-          _tipoAsignacion = tipoHistorico;
+        if (_tipoAsignacionSeleccionada == null ||
+            _tipoAsignacionSugeridoPorHistorial) {
+          _tipoAsignacionSeleccionada = tipoHistorico;
           _tipoAsignacionSugeridoPorHistorial = true;
           if (_tipoAsignacion != 'directa' && _proveedorSugeridoPorHistorial) {
             _model.proveedorSeleccionadoValue = null;
@@ -712,94 +714,72 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
             color: FlutterFlowTheme.of(context).secondaryBackground,
             borderRadius: BorderRadius.circular(20.0),
           ),
-          child: FutureBuilder<List<UsuariosRow>>(
-            future: _clientesRequest ??=
-                UsuariosTable().queryRows(queryFn: (q) => q),
-            builder: (context, snapshot) {
-              if (!snapshot.hasData) {
-                return Center(
-                  child: SizedBox(
-                    width: 50.0,
-                    height: 50.0,
-                    child: CircularProgressIndicator(
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        FlutterFlowTheme.of(context).primary,
-                      ),
+          child: Form(
+            key: _model.formKey,
+            autovalidateMode: AutovalidateMode.disabled,
+            child: Padding(
+              padding: const EdgeInsets.all(24.0),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _buildHeader(context),
+                  const SizedBox(height: 8),
+                  _buildTabs(context),
+                  const SizedBox(height: 20),
+                  Flexible(
+                    child: IndexedStack(
+                      index: _tabSeleccionado,
+                      children: [
+                        SingleChildScrollView(
+                          key: const PageStorageKey('crear-solicitud-datos'),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildTwoColumnRow(
+                                _buildUsuarioField(context),
+                                _buildProfesionalField(context),
+                              ),
+                              const SizedBox(height: 16),
+                              _buildTwoColumnRow(
+                                _buildServicioField(context),
+                                _buildCiudadField(context),
+                              ),
+                              const SizedBox(height: 16),
+                              _buildTwoColumnRow(
+                                _buildFechaHoraField(context),
+                                _buildDireccionYUbicacionField(context),
+                              ),
+                              const SizedBox(height: 16),
+                              _buildTwoColumnRow(
+                                _buildDescripcionField(context),
+                                _buildNotasField(context),
+                              ),
+                            ],
+                          ),
+                        ),
+                        SingleChildScrollView(
+                          key: const PageStorageKey('crear-solicitud-finanzas'),
+                          child: SupaFlow.finanzasV1Habilitadas
+                              ? SolicitudFinanzasForm(
+                                  key: _finanzasKey,
+                                  disposicionCrear: true,
+                                  clienteId: _model.usuarioSeleccionadoValue,
+                                  precioLista:
+                                      _model.precioss?.firstOrNull?.precio ?? 0,
+                                )
+                              : _buildTwoColumnRow(
+                                  _buildPrecioField(context),
+                                  _buildPreciosAdicionalesSection(context),
+                                ),
+                        ),
+                      ],
                     ),
                   ),
-                );
-              }
-
-              return Form(
-                key: _model.formKey,
-                autovalidateMode: AutovalidateMode.disabled,
-                child: Padding(
-                  padding: const EdgeInsets.all(24.0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _buildHeader(context),
-                      const SizedBox(height: 8),
-                      _buildTabs(context),
-                      const SizedBox(height: 20),
-                      Flexible(
-                        child: IndexedStack(
-                          index: _tabSeleccionado,
-                          children: [
-                            SingleChildScrollView(
-                              key:
-                                  const PageStorageKey('crear-solicitud-datos'),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  _buildTwoColumnRow(
-                                    _buildUsuarioField(context, snapshot.data!),
-                                    _buildProfesionalField(context),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  _buildTwoColumnRow(
-                                    _buildServicioField(context),
-                                    _buildCiudadField(context),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  _buildTwoColumnRow(
-                                    _buildFechaHoraField(context),
-                                    _buildDireccionYUbicacionField(context),
-                                  ),
-                                  const SizedBox(height: 16),
-                                  _buildTwoColumnRow(
-                                    _buildDescripcionField(context),
-                                    _buildNotasField(context),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            SingleChildScrollView(
-                              key: const PageStorageKey(
-                                  'crear-solicitud-finanzas'),
-                              child: SupaFlow.finanzasV1Habilitadas
-                                  ? SolicitudFinanzasForm(
-                                      key: _finanzasKey,
-                                      disposicionCrear: true,
-                                      precioLista: _model
-                                              .precioss?.firstOrNull?.precio ??
-                                          0,
-                                    )
-                                  : _buildTwoColumnRow(
-                                      _buildPrecioField(context),
-                                      _buildPreciosAdicionalesSection(context),
-                                    ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      _buildFooter(context),
-                    ],
-                  ),
-                ),
-              );
-            },
+                  const SizedBox(height: 16),
+                  _buildFooter(context),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -969,13 +949,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
     );
   }
 
-  Widget _buildUsuarioField(BuildContext context, List<UsuariosRow> usuarios) {
-    final clientes = {for (final c in usuarios) c.id: c, ..._clientesAgregados};
-    final users = clientes.values
-        .sortedList(keyOf: (e) => e.nombres ?? '', desc: false)
-        .where((e) => e.rol == 'usuario')
-        .toList();
-    final secondaryUsers = usuarios.where((e) => e.rol == 'usuario').toList();
+  Widget _buildUsuarioField(BuildContext context) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -983,15 +957,10 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
         const SizedBox(height: 8.0),
         BuscadorClienteDirecciones(
           key: _buscadorClienteKey,
-          clientes: users,
-          usuarioId: _model.usuarioSeleccionadoValue,
+          clienteSeleccionado: _clienteSeleccionado,
           ciudadInicial: _model.ciudadSeleccValue,
           onSeleccion: (seleccion) {
-            _clientesAgregados[seleccion.cliente.id] = seleccion.cliente;
-            _seleccionarCliente(seleccion.cliente.id, [
-              ...users.where((c) => c.id != seleccion.cliente.id),
-              seleccion.cliente,
-            ]);
+            _seleccionarCliente(seleccion.cliente);
             if (seleccion.direccion != null) {
               _aplicarDireccionGuardada(seleccion.direccion!);
             }
@@ -1002,17 +971,6 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
             );
           },
         ),
-        if (currentUserUid == '-1') ...[
-          const SizedBox(height: 8.0),
-          SearchableDropdown(
-            values: secondaryUsers.map((u) => u.id!).toList(),
-            labels: secondaryUsers.map((u) => u.nombres ?? '').toList(),
-            selectedValue: _model.usuarioSeleccionado2Value,
-            onChanged: (val) =>
-                safeSetState(() => _model.usuarioSeleccionado2Value = val),
-            hint: 'Seleccionar usuario...',
-          ),
-        ],
       ],
     );
   }
@@ -1081,21 +1039,16 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
               color: theme.secondaryText, size: 24.0),
           borderRadius: BorderRadius.circular(8.0),
           style: GoogleFonts.inter(color: theme.primaryText, fontSize: 16.0),
-          hint: Text(
-            'Selecciona un tipo',
-            overflow: TextOverflow.ellipsis,
-            style: GoogleFonts.inter(
-                color: const Color(0xFF8A8A8A), fontSize: 16.0),
-          ),
           items: [
             for (final tipo in tiposAsignacionSprint4.entries)
-              DropdownMenuItem(
-                value: tipo.key,
-                child: Text(tipo.value, overflow: TextOverflow.ellipsis),
-              ),
+              if (tipo.key != 'sin_asignar')
+                DropdownMenuItem(
+                  value: tipo.key,
+                  child: Text(tipo.value, overflow: TextOverflow.ellipsis),
+                ),
           ],
           onChanged: (tipo) => setState(() {
-            _tipoAsignacion = tipo;
+            _tipoAsignacionSeleccionada = tipo;
             _tipoAsignacionSugeridoPorHistorial = false;
             if (tipo != 'directa') {
               _model.proveedorSeleccionadoValue = null;
@@ -1550,12 +1503,13 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
 
     try {
       final tieneProfesional = (!SupaFlow.sprint4Habilitado || _tipoAsignacion == 'directa') &&
-          _model.proveedorSeleccionadoValue != null &&
-          _model.proveedorSeleccionadoValue != '';
+              _model.proveedorSeleccionadoValue != null &&
+              _model.proveedorSeleccionadoValue != '';
       if (SupaFlow.sprint4Habilitado &&
-          (_tipoAsignacion == null || (_tipoAsignacion == 'directa' && !tieneProfesional))) {
+          _tipoAsignacion == 'directa' &&
+          !tieneProfesional) {
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Selecciona el tipo de asignación y el profesional si es directa.'),
+          content: Text('Selecciona un profesional para la asignación directa.'),
         ));
         return;
       }

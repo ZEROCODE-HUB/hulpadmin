@@ -10,7 +10,12 @@ import 'package:hulp_admin/flutter_flow/flutter_flow_data_table.dart';
 import 'package:hulp_admin/web/solicitudes/solicitudes_data_table.dart';
 
 void main() {
+  late ValueNotifier<Map<String, EstadoConfirmacionWhatsApp>>
+      confirmacionesWhatsApp;
+
   setUp(() => GoogleFonts.config.allowRuntimeFetching = false);
+  setUp(() => confirmacionesWhatsApp = ValueNotifier({}));
+  tearDown(() => confirmacionesWhatsApp.dispose());
 
   testWidgets('permite leer los textos completos y conserva copiar dirección',
       (tester) async {
@@ -57,7 +62,12 @@ void main() {
           onViewDetails: (_) {},
           onEdit: (_) => ediciones++,
           onMarkPaymentReceived: (_) {},
+          onUndoPaymentReceivedQr: (_) {},
           updatingPaymentIds: const {},
+          onEnviarPerfil: (_) {},
+          enviandoPerfiles: const {},
+          confirmacionesWhatsApp: confirmacionesWhatsApp,
+          onConfirmarWhatsApp: (_) {},
         ),
       ),
     ));
@@ -120,12 +130,16 @@ void main() {
     const revision = 'Servicio pendiente de aceptación. Contactar al proveedor '
         'para confirmar la asignación antes del servicio.';
     const confirmado = 'Camilo Ruiz';
+    const publicado = 'Lucía Torres';
+    final clics = <String?>[];
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: SolicitudesDataTable(
           data: [
             VwSolicitudesServiciosCompletaRow({
               'ticket': 1159,
+              'solicitud_id': 'solicitud-pendiente',
+              'profesional_id': 'profesional-pendiente',
               'estado_solicitud': 'entrantes',
               'tipo_asignacion': 'directa',
               'proveedor_nombre_completo': pendiente,
@@ -134,9 +148,20 @@ void main() {
             }),
             VwSolicitudesServiciosCompletaRow({
               'ticket': 1158,
+              'solicitud_id': 'solicitud-aceptada',
+              'profesional_id': 'profesional-aceptado',
               'estado_solicitud': 'aceptadas',
               'tipo_asignacion': 'abierta',
               'proveedor_nombre_completo': confirmado,
+            }),
+            VwSolicitudesServiciosCompletaRow({
+              'ticket': 1157,
+              'solicitud_id': 'solicitud-publicada',
+              'profesional_id': 'profesional-publicado',
+              'estado_solicitud': 'aceptadas',
+              'tipo_asignacion': 'abierta',
+              'proveedor_nombre_completo': publicado,
+              'perfil_enviado_en': '2026-11-23T21:00:00Z',
             }),
           ],
           controller: controller,
@@ -145,7 +170,12 @@ void main() {
           onViewDetails: (_) {},
           onEdit: (_) {},
           onMarkPaymentReceived: (_) {},
+          onUndoPaymentReceivedQr: (_) {},
           updatingPaymentIds: const {},
+          onEnviarPerfil: (fila) => clics.add(fila.solicitudId),
+          enviandoPerfiles: const {},
+          confirmacionesWhatsApp: confirmacionesWhatsApp,
+          onConfirmarWhatsApp: (_) {},
         ),
       ),
     ));
@@ -163,6 +193,99 @@ void main() {
     }
     expect(tester.getBottomLeft(find.text(revision)).dy,
         lessThan(tester.getTopLeft(find.text(confirmado)).dy));
+    expect(tester.widget<Text>(find.text('$publicado ✓')).style!.color,
+        Colors.green.shade800);
+    await tester.tap(find.text(pendiente));
+    await tester.tap(find.text('$publicado ✓'));
+    await tester.tap(find.text(confirmado));
+    expect(clics, ['solicitud-aceptada']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('muestra el teléfono según la confirmación y actualiza su ícono',
+      (tester) async {
+    tester.view.physicalSize = const Size(1880, 850);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final controller =
+        FlutterFlowDataTableController<VwSolicitudesServiciosCompletaRow>();
+    addTearDown(controller.dispose);
+    final clics = <String>[];
+
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SolicitudesDataTable(
+          data: [
+            VwSolicitudesServiciosCompletaRow({
+              'solicitud_id': 'pendiente',
+              'cliente_nombre_completo': 'Diana Martínez',
+              'whatsapp_confirmado': false,
+            }),
+            VwSolicitudesServiciosCompletaRow({
+              'solicitud_id': 'confirmada',
+              'cliente_nombre_completo': 'Carolina Rodríguez',
+              'whatsapp_confirmado': true,
+            }),
+            VwSolicitudesServiciosCompletaRow({
+              'solicitud_id': 'sin-confirmacion',
+              'cliente_nombre_completo': 'Mauricio Castaño',
+            }),
+          ],
+          controller: controller,
+          onStatusTap: (_, __, ___) {},
+          onDelete: (_) {},
+          onViewDetails: (_) {},
+          onEdit: (_) {},
+          onMarkPaymentReceived: (_) {},
+          onUndoPaymentReceivedQr: (_) {},
+          updatingPaymentIds: const {},
+          onEnviarPerfil: (_) {},
+          enviandoPerfiles: const {},
+          confirmacionesWhatsApp: confirmacionesWhatsApp,
+          onConfirmarWhatsApp: clics.add,
+        ),
+      ),
+    ));
+    await tester.pumpAndSettle();
+
+    Finder aviso(String mensaje) => find.byWidgetPredicate(
+        (widget) => widget is Semantics && widget.properties.tooltip == mensaje);
+    final pendiente = aviso('Confirmar por WhatsApp');
+    final confirmada = aviso('Confirmada por WhatsApp');
+    expect(pendiente, findsOneWidget);
+    expect(confirmada, findsOneWidget);
+    expect(find.text('Mauricio Castaño'), findsOneWidget);
+    BoxDecoration telefono(Finder celda) => tester
+        .widget<Container>(find.descendant(
+          of: celda,
+          matching: find.byWidgetPredicate((widget) =>
+              widget is Container &&
+              widget.decoration is BoxDecoration &&
+              (widget.decoration as BoxDecoration).border != null),
+        ))
+        .decoration as BoxDecoration;
+    expect(telefono(pendiente).color, Colors.transparent);
+    expect(
+      (telefono(pendiente).border as Border).top.color,
+      const Color(0xFF565656),
+    );
+    expect(telefono(confirmada).color, const Color(0xFF239B59));
+
+    await tester.tap(confirmada);
+    await tester.tap(pendiente);
+    expect(clics, ['pendiente']);
+    confirmacionesWhatsApp.value = {
+      'pendiente': EstadoConfirmacionWhatsApp.guardando,
+    };
+    await tester.pump();
+    expect(aviso('Confirmando por WhatsApp'), findsOneWidget);
+    confirmacionesWhatsApp.value = {
+      'pendiente': EstadoConfirmacionWhatsApp.confirmada,
+    };
+    await tester.pumpAndSettle();
+    expect(pendiente, findsNothing);
+    expect(confirmada, findsNWidgets(2));
     expect(tester.takeException(), isNull);
   });
 }

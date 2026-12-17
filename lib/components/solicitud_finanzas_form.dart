@@ -8,6 +8,9 @@ import '/backend/supabase/supabase.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/components/modal_con_encabezado_fijo.dart';
 import '/components/texto_copiable.dart';
+import '/components/tooltip_sin_bloquear_scroll.dart';
+import '/backend/facturacion_solicitudes.dart';
+import 'solicitud_facturacion_widgets.dart';
 
 final _soloNumeroFormatter = TextInputFormatter.withFunction(
   (oldValue, newValue) =>
@@ -49,6 +52,7 @@ class SolicitudFinanzasForm extends StatefulWidget {
       required this.precioLista,
       this.servicioSeleccionado,
       this.solicitudId,
+      this.clienteId,
       this.soloLectura = false,
       this.disposicionCrear = false,
       this.permitirGuardar = false,
@@ -56,6 +60,7 @@ class SolicitudFinanzasForm extends StatefulWidget {
   final double precioLista;
   final ({String id, double precio})? servicioSeleccionado;
   final String? solicitudId;
+  final String? clienteId;
   final bool soloLectura;
   final bool disposicionCrear;
   final bool permitirGuardar;
@@ -82,6 +87,9 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
   final _precioFocus = FocusNode();
   final _adelantoFocus = FocusNode();
   bool _tarjeta = false, _iva = false, _fe = false, _loading = false;
+  bool? _feDelPerfil, _feManual;
+  bool _cargandoPerfilFe = false;
+  int _consultaPerfilFe = 0;
   String? _error;
   int? revision;
   int _generation = 0;
@@ -98,7 +106,9 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
         'adelanto_motivo': _motivoAdelanto.text.trim(),
         'aplica_wompi': _tarjeta,
         'aplica_ajuste_iva': _iva,
-        'requiere_fe': _fe,
+        if (widget.solicitudId != null) 'requiere_fe': _fe,
+        if (widget.solicitudId == null && _feManual != null)
+          'requiere_fe': _feManual,
       };
 
   List<Map<String, dynamic>> get itemsGuardado => items
@@ -144,8 +154,28 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
     if (widget.solicitudId != null) {
       _cargar();
     } else {
+      _cargarPreferenciaFe();
       _preview();
     }
+  }
+
+  Future<void> _cargarPreferenciaFe() async {
+    final revision = ++_consultaPerfilFe;
+    final id = widget.clienteId;
+    _feDelPerfil = null;
+    _cargandoPerfilFe = id != null;
+    if (id == null) return;
+    bool? preferencia;
+    try {
+      preferencia = (await leerPerfilFe(id))['requiere_fe'] == true;
+    } catch (_) {
+      // En un alta sin excepción el servidor resuelve la preferencia vigente.
+    }
+    if (!mounted || revision != _consultaPerfilFe) return;
+    setState(() {
+      _feDelPerfil = preferencia;
+      _cargandoPerfilFe = false;
+    });
   }
 
   bool _normalizarCamposNumericos() {
@@ -173,6 +203,10 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
   @override
   void didUpdateWidget(covariant SolicitudFinanzasForm oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.solicitudId == null && widget.clienteId != oldWidget.clienteId) {
+      _feManual = null;
+      _cargarPreferenciaFe();
+    }
     if (widget.solicitudId == null &&
         widget.precioLista != oldWidget.precioLista) {
       final precioLista = widget.precioLista;
@@ -374,7 +408,7 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
       Wrap(spacing: 20, children: [
         _check('Paga por Wompi (+5 %)', _tarjeta, (v) => _tarjeta = v),
         _check('Ajuste IVA', _iva, (v) => _iva = v),
-        _check('Requiere FE', _fe, (v) => _fe = v),
+        _controlFe(),
       ]),
       Text('Elegir Wompi estima el recargo; no registra un pago recibido.',
           style: theme.bodySmall),
@@ -475,7 +509,7 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
         _opcionReferencia(
             'Paga por Wompi (+5 %)', _tarjeta, (v) => _tarjeta = v),
         _opcionReferencia('Ajuste IVA', _iva, (v) => _iva = v),
-        _opcionReferencia('Requiere FE', _fe, (v) => _fe = v),
+        _controlFe(),
       ], columnasEscritorio: 5),
       const SizedBox(height: 8),
       Text('Elegir Wompi estima el recargo; no registra un pago recibido.',
@@ -801,26 +835,30 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        IconButton(
-          tooltip: 'Editar ítem',
-          visualDensity: VisualDensity.compact,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-          icon: Icon(Icons.edit_outlined, size: 18, color: theme.primary),
-          onPressed: _loading ? null : () => _editarItem(index),
+        TooltipSinBloquearScroll(
+          message: 'Editar ítem',
+          child: IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+            icon: Icon(Icons.edit_outlined, size: 18, color: theme.primary),
+            onPressed: _loading ? null : () => _editarItem(index),
+          ),
         ),
-        IconButton(
-          tooltip: 'Eliminar ítem',
-          visualDensity: VisualDensity.compact,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 36, height: 36),
-          icon: Icon(Icons.delete_outline, size: 18, color: theme.error),
-          onPressed: _loading
-              ? null
-              : () {
-                  items.removeAt(index);
-                  _cambio();
-                },
+        TooltipSinBloquearScroll(
+          message: 'Eliminar ítem',
+          child: IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 36, height: 36),
+            icon: Icon(Icons.delete_outline, size: 18, color: theme.error),
+            onPressed: _loading
+                ? null
+                : () {
+                    items.removeAt(index);
+                    _cambio();
+                  },
+          ),
         ),
       ],
     );
@@ -1071,6 +1109,12 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
           _filaFinanciera(context, 'Pago por Wompi (+5%)', _siNo(_tarjeta)),
           _filaFinanciera(context, 'Ajuste IVA', _siNo(_iva)),
           _filaFinanciera(context, 'Requiere FE', _siNo(_fe), ultimo: true),
+          if (widget.solicitudId != null && (_fe || widget.clienteId != null))
+            TextButton(
+              onPressed: () => mostrarDatosFe(context,
+                  solicitudId: widget.solicitudId, clienteId: widget.clienteId),
+              child: const Text('Ver datos de facturación'),
+            ),
         ],
       );
 
@@ -1535,10 +1579,78 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
     ]);
   }
 
-  Widget _opcionReferencia(
-          String label, bool value, void Function(bool) change) =>
+  Widget _controlFe() {
+    final creando = widget.solicitudId == null;
+    final valor = creando ? (_feManual ?? _feDelPerfil ?? false) : _fe;
+    final id = widget.clienteId;
+    final ayuda = creando && id != null
+        ? _feManual != null
+            ? 'Para esta solicitud'
+            : _cargandoPerfilFe
+                ? 'Consultando perfil…'
+                : _feDelPerfil == null
+                    ? 'Preferencia no disponible'
+                    : 'Del perfil del cliente'
+        : null;
+    return _opcionReferencia(
+      'Requiere FE',
+      valor,
+      (v) {
+        if (creando) {
+          setState(() => _feManual = v);
+        } else {
+          setState(() => _fe = v);
+        }
+      },
+      recalcular: false,
+      etiqueta: Row(mainAxisSize: MainAxisSize.min, spacing: 5, children: [
+        Text('Requiere FE', style: FlutterFlowTheme.of(context).bodyMedium),
+        const Tooltip(
+          message: 'Esta elección aplica solo a esta solicitud.',
+          child: Icon(Icons.info_outline, size: 17),
+        ),
+      ]),
+      ayuda: creando && id == null
+          ? null
+          : Wrap(
+              spacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (ayuda != null)
+                  Text(ayuda,
+                      style: const TextStyle(
+                          color: Color(0xFF086349), fontSize: 12)),
+                InkWell(
+                  onTap: creando && id != null
+                      ? () async {
+                          final cambio =
+                              await editarPerfilFeDesdeSolicitud(context, id);
+                          if (cambio && mounted && widget.clienteId == id) {
+                            await _cargarPreferenciaFe();
+                          }
+                        }
+                      : () => mostrarDatosFe(context,
+                          clienteId: id, solicitudId: widget.solicitudId),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Text(
+                        creando ? 'Editar datos de facturación' : 'Ver datos',
+                        style: const TextStyle(
+                            color: Color(0xFF086349),
+                            fontSize: 12,
+                            decoration: TextDecoration.underline,
+                            fontWeight: FontWeight.w600)),
+                  ),
+                ),
+              ],
+            ),
+    );
+  }
+
+  Widget _opcionReferencia(String label, bool value, void Function(bool) change,
+          {Widget? etiqueta, Widget? ayuda, bool recalcular = true}) =>
       Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(label, style: FlutterFlowTheme.of(context).bodyMedium),
+        etiqueta ?? Text(label, style: FlutterFlowTheme.of(context).bodyMedium),
         const SizedBox(height: 8),
         SizedBox(
           key: ValueKey('finanzas-opcion-$label'),
@@ -1555,13 +1667,14 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
                     ? null
                     : (v) {
                         change(v!);
-                        _cambio();
+                        if (recalcular) _cambio();
                       },
               ),
               Text(value ? 'Sí' : 'No'),
             ]),
           ),
         ),
+        if (ayuda != null) ayuda,
       ]);
 
   Widget _check(String label, bool value, void Function(bool) change) =>

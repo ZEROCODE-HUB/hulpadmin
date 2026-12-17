@@ -60,6 +60,7 @@ extension _SupabaseBucketExtensions on SupabaseStorageClient {
 /// documentos seria legible por cualquiera que la tuviera, y los nombres son
 /// marcas de tiempo, o sea enumerables.
 const kBucketDocumentosPrivados = 'documentos-privados';
+const kBucketHojasDeVida = 'hojas-de-vida';
 
 /// Sube al bucket privado y devuelve la ruta dentro del bucket.
 Future<String> uploadSupabaseStoragePrivateFile({

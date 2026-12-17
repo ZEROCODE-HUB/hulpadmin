@@ -161,10 +161,15 @@ class _DropdownSolicitudEstadoWidgetState
                   estadoSolicitudParaFiltro(widget.estadoActual);
               final listaOpciones = usaEstadosSprint3
                   ? [
-                      if (const {'entrantes', 'aceptadas'}.contains(estadoActual))
-                        'en camino',
-                      if (const {'entrantes', 'aceptadas', 'en camino'}
+                      if (const {'entrantes', 'aceptadas', 'canceladas'}
                           .contains(estadoActual))
+                        'en camino',
+                      if (const {
+                        'entrantes',
+                        'aceptadas',
+                        'en camino',
+                        'canceladas',
+                      }.contains(estadoActual))
                         'en proceso',
                       'finalizadas',
                       'canceladas',

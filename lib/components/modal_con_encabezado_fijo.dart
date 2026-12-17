@@ -80,18 +80,31 @@ _SeccionesModal _separarPie(Widget widget) {
 }
 
 class EncabezadoModal extends StatelessWidget {
-  const EncabezadoModal(
-      {super.key, this.titulo, this.onCerrar, this.habilitado = true});
+  const EncabezadoModal({
+    super.key,
+    this.titulo,
+    this.onCerrar,
+    this.habilitado = true,
+    this.alinearTituloIzquierda = false,
+  });
 
   final Widget? titulo;
   final VoidCallback? onCerrar;
   final bool habilitado;
+  final bool alinearTituloIzquierda;
 
   @override
   Widget build(BuildContext context) => Row(
         children: [
-          const SizedBox(width: 48.0),
-          Expanded(child: Center(child: titulo ?? const SizedBox.shrink())),
+          if (!alinearTituloIzquierda) const SizedBox(width: 48.0),
+          Expanded(
+            child: alinearTituloIzquierda
+                ? Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: titulo ?? const SizedBox.shrink(),
+                  )
+                : Center(child: titulo ?? const SizedBox.shrink()),
+          ),
           IconButton(
             tooltip: 'Cerrar',
             constraints: const BoxConstraints(minWidth: 48.0, minHeight: 48.0),

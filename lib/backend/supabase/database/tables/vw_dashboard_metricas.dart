@@ -22,6 +22,10 @@ class VwDashboardMetricasRow extends SupabaseDataRow {
   int? get serviciosActivos => getField<int>('servicios_activos');
   set serviciosActivos(int? value) => setField<int>('servicios_activos', value);
 
+  int? get serviciosAceptados => getField<int>('servicios_aceptados');
+  set serviciosAceptados(int? value) =>
+      setField<int>('servicios_aceptados', value);
+
   int? get serviciosEnCurso => getField<int>('servicios_en_curso');
   set serviciosEnCurso(int? value) =>
       setField<int>('servicios_en_curso', value);

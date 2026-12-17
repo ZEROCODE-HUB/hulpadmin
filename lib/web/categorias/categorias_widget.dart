@@ -1,12 +1,9 @@
-import '/components/texto_tabla_completo.dart';
 import '/backend/supabase/supabase.dart';
 import '/components/crear_categoria_widget.dart';
 import '/components/editar_categoria_widget.dart';
 import '/components/notificacion2_widget.dart';
 import '/components/notificacioneliminar_widget.dart';
 import '/components/responsive_layout_rows.dart';
-import '/app_state.dart';
-import '/flutter_flow/flutter_flow_data_table.dart';
 import '/flutter_flow/flutter_flow_drop_down.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -15,7 +12,6 @@ import '/flutter_flow/form_field_controller.dart';
 import '/web/menu/menu_widget.dart';
 import '/web/shared/admin_loading_skeleton.dart';
 import '/web/shared/admin_page_spacing.dart';
-import 'dart:ui';
 import '/index.dart';
 import 'dart:async';
 import 'package:easy_debounce/easy_debounce.dart';
@@ -40,11 +36,14 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
   late CategoriasModel _model;
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
+  int _currentPage = 0;
+  int _rowsPerPage = 10;
 
   void _actualizarListado() {
     safeSetState(() {
       _model.requestCompleter = null;
       _model.containerSupabaseStream = null;
+      _currentPage = 0;
     });
   }
 
@@ -121,7 +120,10 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
     return list;
   }
 
-  Widget _buildCategoryFilters(List<VwResumenCategoriasRow> rows) {
+  Widget _buildCategoryFilters(
+    List<VwResumenCategoriasRow> rows, {
+    required int total,
+  }) {
     final textStyle = FlutterFlowTheme.of(context).bodyMedium.override(
           font: GoogleFonts.inter(),
           fontSize: 16.0,
@@ -147,9 +149,10 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
                   controller: _model.dropDownValueController1 ??=
                       FormFieldController<String>(null),
                   options: _estadoOpcionesDesde(rows),
-                  onChanged: (value) => safeSetState(
-                    () => _model.dropDownValue1 = value,
-                  ),
+                  onChanged: (value) => safeSetState(() {
+                    _model.dropDownValue1 = value;
+                    _currentPage = 0;
+                  }),
                   width: 200.0,
                   height: 48.0,
                   textStyle: textStyle,
@@ -181,6 +184,7 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
                     : _buildClearFilter(() => safeSetState(() {
                           _model.dropDownValueController1?.reset();
                           _model.dropDownValue1 = null;
+                          _currentPage = 0;
                         })),
               ),
               ResponsiveFilterField(
@@ -188,9 +192,10 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
                   controller: _model.dropDownValueController2 ??=
                       FormFieldController<String>(null),
                   options: _fechaOpcionesDesde(rows),
-                  onChanged: (value) => safeSetState(
-                    () => _model.dropDownValue2 = value,
-                  ),
+                  onChanged: (value) => safeSetState(() {
+                    _model.dropDownValue2 = value;
+                    _currentPage = 0;
+                  }),
                   width: 200.0,
                   height: 48.0,
                   textStyle: textStyle,
@@ -222,10 +227,30 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
                     : _buildClearFilter(() => safeSetState(() {
                           _model.dropDownValueController2?.reset();
                           _model.dropDownValue2 = null;
+                          _currentPage = 0;
                         })),
               ),
             ],
-            summary: const SizedBox.shrink(),
+            summary: RichText(
+              textScaler: MediaQuery.of(context).textScaler,
+              text: TextSpan(
+                style: FlutterFlowTheme.of(context).bodyMedium.override(
+                      font: GoogleFonts.inter(),
+                      color: const Color(0xFF0B6244),
+                      fontSize: 16.0,
+                    ),
+                children: [
+                  const TextSpan(text: 'Total registradas: '),
+                  TextSpan(
+                    text: total.toString(),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 20.0,
+                    ),
+                  ),
+                ],
+              ),
+            ),
             breakpoint: 900.0,
           ),
         ),
@@ -239,6 +264,454 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
       child: InkWell(
         onTap: onPressed,
         child: const Icon(Icons.close, color: Color(0xFFE20E0E), size: 24.0),
+      ),
+    );
+  }
+
+  Widget _buildCategoryGrid(List<VwResumenCategoriasRow> rows) {
+    final pageCount = rows.isEmpty ? 1 : (rows.length / _rowsPerPage).ceil();
+    final pageIndex = _currentPage >= pageCount ? pageCount - 1 : _currentPage;
+    final firstIndex = pageIndex * _rowsPerPage;
+    final pageRows = rows.skip(firstIndex).take(_rowsPerPage).toList();
+
+    return Column(
+      children: [
+        Expanded(
+          child: pageRows.isEmpty
+              ? Center(
+                  child: Text(
+                    'No se encontraron categorías.',
+                    style: FlutterFlowTheme.of(context).bodyMedium.override(
+                          font: GoogleFonts.inter(),
+                          color: FlutterFlowTheme.of(context).secondaryText,
+                        ),
+                  ),
+                )
+              : LayoutBuilder(
+                  builder: (context, constraints) {
+                    final columns = constraints.maxWidth >= 1320
+                        ? 4
+                        : constraints.maxWidth >= 980
+                            ? 3
+                            : constraints.maxWidth >= 620
+                                ? 2
+                                : 1;
+
+                    return GridView.builder(
+                      padding: const EdgeInsets.fromLTRB(0, 0, 0, 8),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: columns,
+                        crossAxisSpacing: 16,
+                        mainAxisSpacing: 16,
+                        mainAxisExtent: 176,
+                      ),
+                      itemCount: pageRows.length,
+                      itemBuilder: (context, index) =>
+                          _buildCategoryCard(pageRows[index]),
+                    );
+                  },
+                ),
+        ),
+        _buildCategoryPagination(rows.length, pageIndex),
+      ],
+    );
+  }
+
+  Widget _buildCategoryCard(VwResumenCategoriasRow category) {
+    final status = _trimOrNull(category.estado) ?? 'Sin estado';
+    final isActive = _normEstado(status) == 'activo';
+    final statusColor =
+        isActive ? const Color(0xFFD9F3DC) : const Color(0xFFF1E9E7);
+    final statusTextColor =
+        isActive ? const Color(0xFF17652E) : const Color(0xFF795548);
+    final createdLabel = category.creadoEn == null
+        ? '—'
+        : dateTimeFormat('yMMMd', category.creadoEn!);
+    final imageUrl = valueOrDefault<String>(
+      category.imagenUrl,
+      'https://storage.googleapis.com/flutterflow-io-6f20.appspot.com/projects/hulp-web-92cm9v/assets/g9fip9i3wzih/plomeria.png',
+    );
+
+    return Material(
+      color: FlutterFlowTheme.of(context).secondaryBackground,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openCategory(category),
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFE3E5E3)),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x0A000000),
+                blurRadius: 5,
+                offset: Offset(0, 2),
+              ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 42,
+                      height: 42,
+                      padding: const EdgeInsets.all(5),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFF7F7F6),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Image.network(
+                        imageUrl,
+                        fit: BoxFit.contain,
+                        errorBuilder: (context, error, stackTrace) =>
+                            const Icon(
+                          Icons.category_outlined,
+                          color: Color(0xFF66716B),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        valueOrDefault<String>(category.nombre, 'Sin nombre'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: FlutterFlowTheme.of(context).titleMedium.override(
+                              font: GoogleFonts.inter(),
+                              color: const Color(0xFF075E43),
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: statusColor,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        status.isEmpty
+                            ? status
+                            : '${status[0].toUpperCase()}${status.substring(1)}',
+                        style: GoogleFonts.inter(
+                          color: statusTextColor,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _buildCategoryMetric(
+                          'Subcategorías',
+                          category.totalSubcategorias ?? 0,
+                        ),
+                      ),
+                      Container(
+                        width: 1,
+                        height: 38,
+                        margin: const EdgeInsets.symmetric(horizontal: 14),
+                        color: const Color(0xFFD5D8D5),
+                      ),
+                      Expanded(
+                        child: _buildCategoryMetric(
+                          'Solicitudes',
+                          category.totalSolicitudes ?? 0,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Container(
+                  padding: const EdgeInsets.only(top: 8),
+                  decoration: const BoxDecoration(
+                    border: Border(top: BorderSide(color: Color(0xFFE8E9E7))),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.calendar_today_outlined,
+                        size: 17,
+                        color: Color(0xFF777D79),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          createdLabel,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.inter(
+                            color: const Color(0xFF303633),
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                      _buildCategoryAction(
+                        icon: Icons.edit,
+                        color: const Color(0xFFFFC949),
+                        tooltip: 'Editar categoría',
+                        onPressed: () => _editCategory(category),
+                      ),
+                      const SizedBox(width: 8),
+                      _buildCategoryAction(
+                        icon: Icons.delete_outline,
+                        color: const Color(0xFFBD1E2D),
+                        tooltip: 'Eliminar categoría',
+                        onPressed: () => _deleteCategory(category),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryMetric(String label, int value) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.inter(
+            color: const Color(0xFF4D5350),
+            fontSize: 13,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          value.toString(),
+          style: GoogleFonts.inter(
+            color: const Color(0xFF073E2D),
+            fontSize: 18,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCategoryAction({
+    required IconData icon,
+    required Color color,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onPressed,
+        borderRadius: BorderRadius.circular(9),
+        child: Container(
+          width: 36,
+          height: 36,
+          decoration: BoxDecoration(
+            color: color,
+            borderRadius: BorderRadius.circular(9),
+          ),
+          child: Icon(icon, color: Colors.white, size: 19),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryPagination(int totalRows, int pageIndex) {
+    final pageCount = totalRows == 0 ? 1 : (totalRows / _rowsPerPage).ceil();
+    final firstRow = totalRows == 0 ? 0 : pageIndex * _rowsPerPage + 1;
+    final lastRow =
+        (pageIndex * _rowsPerPage + _rowsPerPage).clamp(0, totalRows);
+    final muted = const Color(0xFF9AA09D);
+    final compact = MediaQuery.sizeOf(context).width < 700;
+
+    return SizedBox(
+      height: 48,
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.end,
+        children: [
+          Text(
+            compact ? 'Filas:' : 'Filas por página:',
+            style:
+                GoogleFonts.inter(fontSize: 13, color: const Color(0xFF666C68)),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              border: Border.all(color: const Color(0xFFD9DEDA)),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<int>(
+                value: _rowsPerPage,
+                items: const [5, 10, 20, 50]
+                    .map(
+                      (size) => DropdownMenuItem<int>(
+                        value: size,
+                        child: Text(size.toString()),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (value) {
+                  if (value == null) return;
+                  safeSetState(() {
+                    _rowsPerPage = value;
+                    _currentPage = 0;
+                  });
+                },
+              ),
+            ),
+          ),
+          const SizedBox(width: 18),
+          Text(
+            '$firstRow–$lastRow de $totalRows',
+            style:
+                GoogleFonts.inter(fontSize: 13, color: const Color(0xFF666C68)),
+          ),
+          const SizedBox(width: 12),
+          if (!compact)
+            IconButton(
+              tooltip: 'Primera página',
+              onPressed: pageIndex > 0
+                  ? () => safeSetState(() => _currentPage = 0)
+                  : null,
+              icon: const Icon(Icons.first_page),
+              color: const Color(0xFF626966),
+              disabledColor: muted,
+            ),
+          IconButton(
+            tooltip: 'Página anterior',
+            constraints: compact
+                ? const BoxConstraints.tightFor(width: 36, height: 40)
+                : null,
+            onPressed: pageIndex > 0
+                ? () => safeSetState(() => _currentPage = pageIndex - 1)
+                : null,
+            icon: const Icon(Icons.chevron_left),
+            color: const Color(0xFF626966),
+            disabledColor: muted,
+          ),
+          IconButton(
+            tooltip: 'Página siguiente',
+            constraints: compact
+                ? const BoxConstraints.tightFor(width: 36, height: 40)
+                : null,
+            onPressed: pageIndex + 1 < pageCount
+                ? () => safeSetState(() => _currentPage = pageIndex + 1)
+                : null,
+            icon: const Icon(Icons.chevron_right),
+            color: const Color(0xFF626966),
+            disabledColor: muted,
+          ),
+          if (!compact)
+            IconButton(
+              tooltip: 'Última página',
+              onPressed: pageIndex + 1 < pageCount
+                  ? () => safeSetState(() => _currentPage = pageCount - 1)
+                  : null,
+              icon: const Icon(Icons.last_page),
+              color: const Color(0xFF626966),
+              disabledColor: muted,
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _openCategory(VwResumenCategoriasRow category) {
+    context.pushNamed(
+      SubcategoriaWidget.routeName,
+      queryParameters: {
+        'categoria': serializeParam(category, ParamType.SupabaseRow),
+      }.withoutNulls,
+      extra: <String, dynamic>{
+        '__transition_info__': TransitionInfo(
+          hasTransition: true,
+          transitionType: PageTransitionType.fade,
+          duration: const Duration(milliseconds: 0),
+        ),
+      },
+    );
+  }
+
+  Future<void> _editCategory(VwResumenCategoriasRow category) async {
+    await showDialog(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        elevation: 0,
+        insetPadding: const EdgeInsets.all(16),
+        backgroundColor: Colors.transparent,
+        child: EditarCategoriaWidget(
+          categoriarow: category,
+          onGuardado: _actualizarListado,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteCategory(VwResumenCategoriasRow category) async {
+    await showDialog(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        elevation: 0,
+        insetPadding: const EdgeInsets.all(16),
+        backgroundColor: Colors.transparent,
+        child: NotificacioneliminarWidget(
+          titulo: 'Eliminar categoria',
+          texto: '¿Seguro de borrar esta categoria?',
+          succes: false,
+          action: () async {
+            await CategoriasTable().delete(
+              matchingRows: (rows) => rows.eqOrNull('id', category.id),
+            );
+            if (!mounted) return;
+            _actualizarListado();
+            await showDialog(
+              context: context,
+              builder: (dialogContext) => Dialog(
+                elevation: 0,
+                insetPadding: const EdgeInsets.all(16),
+                backgroundColor: Colors.transparent,
+                child: Notificacion2Widget(
+                  titulo: 'Categoria',
+                  texto: 'Categoria eliminada exitosamente',
+                  boton: 'Aceptar',
+                  succes: true,
+                  action: () => context.pushNamed(
+                    CategoriasWidget.routeName,
+                    extra: <String, dynamic>{
+                      '__transition_info__': TransitionInfo(
+                        hasTransition: true,
+                        transitionType: PageTransitionType.fade,
+                        duration: const Duration(milliseconds: 0),
+                      ),
+                    },
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
       ),
     );
   }
@@ -270,7 +743,10 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
           '_model.textController',
           const Duration(milliseconds: 2000),
           () async {
-            safeSetState(() => _model.requestCompleter = null);
+            safeSetState(() {
+              _model.requestCompleter = null;
+              _currentPage = 0;
+            });
             await _model.waitForRequestCompleted();
           },
         ),
@@ -438,9 +914,11 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
                       if (!snapshot.hasData) {
                         return AdminPageLoadingSkeleton(
                           topBar: _buildLoadingHeaderBar(context),
-                          filterCount: 1,
-                          columnCount: 5,
-                          rowCount: 5,
+                          filterCount: 2,
+                          filterSummaryPlaceholder:
+                              const _CategoryTotalLoadingSkeleton(),
+                          resultsPlaceholder:
+                              const _CategoryCardsLoadingSkeleton(),
                         );
                       }
                       List<VwResumenCategoriasRow>
@@ -463,14 +941,19 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
                             if (!snapshot.hasData) {
                               return AdminPageLoadingSkeleton(
                                 topBar: _buildLoadingHeaderBar(context),
-                                filterCount: 1,
-                                columnCount: 5,
-                                rowCount: 5,
+                                filterCount: 2,
+                                filterSummaryPlaceholder:
+                                    const _CategoryTotalLoadingSkeleton(),
+                                resultsPlaceholder:
+                                    const _CategoryCardsLoadingSkeleton(),
                               );
                             }
                             List<VwResumenCategoriasRow>
                                 containerfillVwResumenCategoriasRowList =
                                 snapshot.data!;
+                            final categoriasFiltradas = _filtrarTabla(
+                              containerfillVwResumenCategoriasRowList,
+                            );
 
                             return Container(
                               decoration: BoxDecoration(),
@@ -843,7 +1326,10 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
                                               ],
                                             ),
                                           ),
-                                          _buildCategoryFilters(containerVwResumenCategoriasRowList),
+                                          _buildCategoryFilters(
+                                            containerVwResumenCategoriasRowList,
+                                            total: categoriasFiltradas.length,
+                                          ),
                                           Expanded(
                                             child: Padding(
                                               padding: EdgeInsetsDirectional
@@ -859,702 +1345,8 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
                                                                 0.0, 16.0),
                                                     child: Builder(
                                                       builder: (context) {
-                                                        final categorias =
-                                                            _filtrarTabla(
-                                                          containerfillVwResumenCategoriasRowList,
-                                                        );
-
-                                                        return FlutterFlowDataTable<
-                                                            VwResumenCategoriasRow>(
-                                                          controller: _model
-                                                              .paginatedDataTableController,
-                                                          data: categorias,
-                                                          minWidth: 1120.0,
-                                                          columnsBuilder:
-                                                              (onSortChanged) =>
-                                                                  [
-                                                            DataColumn2(
-                                                              label:
-                                                                  DefaultTextStyle
-                                                                      .merge(
-                                                                softWrap: true,
-                                                                child: Text(
-                                                                  'Ícono',
-                                                                  style: FlutterFlowTheme.of(
-                                                                          context)
-                                                                      .labelLarge
-                                                                      .override(
-                                                                        font: GoogleFonts
-                                                                            .inter(
-                                                                          fontWeight:
-                                                                              FontWeight.w500,
-                                                                          fontStyle: FlutterFlowTheme.of(context)
-                                                                              .labelLarge
-                                                                              .fontStyle,
-                                                                        ),
-                                                                        color: Color(
-                                                                            0xFF4A4A4A),
-                                                                        fontSize:
-                                                                            14.0,
-                                                                        letterSpacing:
-                                                                            0.0,
-                                                                        fontWeight:
-                                                                            FontWeight.w500,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .labelLarge
-                                                                            .fontStyle,
-                                                                      ),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                            DataColumn2(
-                                                              label:
-                                                                  DefaultTextStyle
-                                                                      .merge(
-                                                                softWrap: true,
-                                                                child: Text(
-                                                                  'Nombre',
-                                                                  style: FlutterFlowTheme.of(
-                                                                          context)
-                                                                      .bodyMedium
-                                                                      .override(
-                                                                        font: GoogleFonts
-                                                                            .inter(
-                                                                          fontWeight:
-                                                                              FontWeight.w500,
-                                                                          fontStyle: FlutterFlowTheme.of(context)
-                                                                              .bodyMedium
-                                                                              .fontStyle,
-                                                                        ),
-                                                                        color: Color(
-                                                                            0xFF4A4A4A),
-                                                                        fontSize:
-                                                                            14.0,
-                                                                        letterSpacing:
-                                                                            0.0,
-                                                                        fontWeight:
-                                                                            FontWeight.w500,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                            DataColumn2(
-                                                              label:
-                                                                  DefaultTextStyle
-                                                                      .merge(
-                                                                softWrap: true,
-                                                                child: Text(
-                                                                  'Cant. Subcategorías',
-                                                                  style: FlutterFlowTheme.of(
-                                                                          context)
-                                                                      .bodyMedium
-                                                                      .override(
-                                                                        font: GoogleFonts
-                                                                            .inter(
-                                                                          fontWeight:
-                                                                              FontWeight.w500,
-                                                                          fontStyle: FlutterFlowTheme.of(context)
-                                                                              .bodyMedium
-                                                                              .fontStyle,
-                                                                        ),
-                                                                        color: Color(
-                                                                            0xFF4A4A4A),
-                                                                        fontSize:
-                                                                            14.0,
-                                                                        letterSpacing:
-                                                                            0.0,
-                                                                        fontWeight:
-                                                                            FontWeight.w500,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                            DataColumn2(
-                                                              label:
-                                                                  DefaultTextStyle
-                                                                      .merge(
-                                                                softWrap: true,
-                                                                child: Text(
-                                                                  'Solicitudes',
-                                                                  style: FlutterFlowTheme.of(
-                                                                          context)
-                                                                      .bodyMedium
-                                                                      .override(
-                                                                        font: GoogleFonts
-                                                                            .inter(
-                                                                          fontWeight:
-                                                                              FontWeight.w500,
-                                                                          fontStyle: FlutterFlowTheme.of(context)
-                                                                              .bodyMedium
-                                                                              .fontStyle,
-                                                                        ),
-                                                                        color: Color(
-                                                                            0xFF4A4A4A),
-                                                                        fontSize:
-                                                                            14.0,
-                                                                        letterSpacing:
-                                                                            0.0,
-                                                                        fontWeight:
-                                                                            FontWeight.w500,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                            DataColumn2(
-                                                              label:
-                                                                  DefaultTextStyle
-                                                                      .merge(
-                                                                softWrap: true,
-                                                                child: Text(
-                                                                  'Fecha de creación',
-                                                                  style: FlutterFlowTheme.of(
-                                                                          context)
-                                                                      .bodyMedium
-                                                                      .override(
-                                                                        font: GoogleFonts
-                                                                            .inter(
-                                                                          fontWeight:
-                                                                              FontWeight.w500,
-                                                                          fontStyle: FlutterFlowTheme.of(context)
-                                                                              .bodyMedium
-                                                                              .fontStyle,
-                                                                        ),
-                                                                        color: Color(
-                                                                            0xFF4A4A4A),
-                                                                        fontSize:
-                                                                            14.0,
-                                                                        letterSpacing:
-                                                                            0.0,
-                                                                        fontWeight:
-                                                                            FontWeight.w500,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                            DataColumn2(
-                                                              label:
-                                                                  DefaultTextStyle
-                                                                      .merge(
-                                                                softWrap: true,
-                                                                child: Text(
-                                                                  'Estado',
-                                                                  style: FlutterFlowTheme.of(
-                                                                          context)
-                                                                      .bodyMedium
-                                                                      .override(
-                                                                        font: GoogleFonts
-                                                                            .inter(
-                                                                          fontWeight:
-                                                                              FontWeight.w500,
-                                                                          fontStyle: FlutterFlowTheme.of(context)
-                                                                              .bodyMedium
-                                                                              .fontStyle,
-                                                                        ),
-                                                                        color: Color(
-                                                                            0xFF4A4A4A),
-                                                                        fontSize:
-                                                                            14.0,
-                                                                        letterSpacing:
-                                                                            0.0,
-                                                                        fontWeight:
-                                                                            FontWeight.w500,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                            DataColumn2(
-                                                              label:
-                                                                  DefaultTextStyle
-                                                                      .merge(
-                                                                softWrap: true,
-                                                                child: Text(
-                                                                  'Acciones',
-                                                                  style: FlutterFlowTheme.of(
-                                                                          context)
-                                                                      .bodyMedium
-                                                                      .override(
-                                                                        font: GoogleFonts
-                                                                            .inter(
-                                                                          fontWeight:
-                                                                              FontWeight.w500,
-                                                                          fontStyle: FlutterFlowTheme.of(context)
-                                                                              .bodyMedium
-                                                                              .fontStyle,
-                                                                        ),
-                                                                        color: Color(
-                                                                            0xFF4A4A4A),
-                                                                        fontSize:
-                                                                            14.0,
-                                                                        letterSpacing:
-                                                                            0.0,
-                                                                        fontWeight:
-                                                                            FontWeight.w500,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                ),
-                                                              ),
-                                                            ),
-                                                          ],
-                                                          dataRowBuilder:
-                                                              (categoriasItem,
-                                                                      categoriasIndex,
-                                                                      selected,
-                                                                      onSelectChanged) =>
-                                                                  DataRow(
-                                                            color: MaterialStateProperty.all(
-                                                                FlutterFlowTheme.of(
-                                                                        context)
-                                                                    .secondaryBackground),
-                                                            cells: [
-                                                              ClipRRect(
-                                                                borderRadius:
-                                                                    BorderRadius
-                                                                        .circular(
-                                                                            0.0),
-                                                                child: Image
-                                                                    .network(
-                                                                  valueOrDefault<
-                                                                      String>(
-                                                                    categoriasItem
-                                                                        .imagenUrl,
-                                                                    'https://storage.googleapis.com/flutterflow-io-6f20.appspot.com/projects/hulp-web-92cm9v/assets/g9fip9i3wzih/plomeria.png',
-                                                                  ),
-                                                                  width: 24.0,
-                                                                  height: 24.0,
-                                                                  fit: BoxFit
-                                                                      .cover,
-                                                                ),
-                                                              ),
-                                                              InkWell(
-                                                                splashColor: Colors
-                                                                    .transparent,
-                                                                focusColor: Colors
-                                                                    .transparent,
-                                                                hoverColor: Colors
-                                                                    .transparent,
-                                                                highlightColor:
-                                                                    Colors
-                                                                        .transparent,
-                                                                onTap:
-                                                                    () async {
-                                                                  context
-                                                                      .pushNamed(
-                                                                    SubcategoriaWidget
-                                                                        .routeName,
-                                                                    queryParameters:
-                                                                        {
-                                                                      'categoria':
-                                                                          serializeParam(
-                                                                        categoriasItem,
-                                                                        ParamType
-                                                                            .SupabaseRow,
-                                                                      ),
-                                                                    }.withoutNulls,
-                                                                    extra: <String,
-                                                                        dynamic>{
-                                                                      '__transition_info__':
-                                                                          TransitionInfo(
-                                                                        hasTransition:
-                                                                            true,
-                                                                        transitionType:
-                                                                            PageTransitionType.fade,
-                                                                        duration:
-                                                                            Duration(milliseconds: 0),
-                                                                      ),
-                                                                    },
-                                                                  );
-                                                                },
-                                                                child: TextoTablaCompleto(
-                                                                  valueOrDefault<
-                                                                      String>(
-                                                                    categoriasItem
-                                                                        .nombre,
-                                                                    '-',
-                                                                  ),
-                                                                  style: FlutterFlowTheme.of(
-                                                                          context)
-                                                                      .bodyMedium
-                                                                      .override(
-                                                                        font: GoogleFonts
-                                                                            .inter(
-                                                                          fontWeight: FlutterFlowTheme.of(context)
-                                                                              .bodyMedium
-                                                                              .fontWeight,
-                                                                          fontStyle: FlutterFlowTheme.of(context)
-                                                                              .bodyMedium
-                                                                              .fontStyle,
-                                                                        ),
-                                                                        color: Color(
-                                                                            0xFF0D70E7),
-                                                                        fontSize:
-                                                                            16.0,
-                                                                        letterSpacing:
-                                                                            0.0,
-                                                                        fontWeight: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontWeight,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                        decoration:
-                                                                            TextDecoration.underline,
-                                                                      ),
-                                                                ),
-                                                              ),
-                                                              TextoTablaCompleto(
-                                                                valueOrDefault<
-                                                                    String>(
-                                                                  categoriasItem
-                                                                      .totalSubcategorias
-                                                                      ?.toString(),
-                                                                  '-',
-                                                                ),
-                                                                style: FlutterFlowTheme.of(
-                                                                        context)
-                                                                    .bodyMedium
-                                                                    .override(
-                                                                      font: GoogleFonts
-                                                                          .inter(
-                                                                        fontWeight: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontWeight,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                      fontSize:
-                                                                          16.0,
-                                                                      letterSpacing:
-                                                                          0.0,
-                                                                      fontWeight: FlutterFlowTheme.of(
-                                                                              context)
-                                                                          .bodyMedium
-                                                                          .fontWeight,
-                                                                      fontStyle: FlutterFlowTheme.of(
-                                                                              context)
-                                                                          .bodyMedium
-                                                                          .fontStyle,
-                                                                    ),
-                                                              ),
-                                                              TextoTablaCompleto(
-                                                                valueOrDefault<
-                                                                    String>(
-                                                                  categoriasItem
-                                                                      .totalSolicitudes
-                                                                      ?.toString(),
-                                                                  '-',
-                                                                ),
-                                                                style: FlutterFlowTheme.of(
-                                                                        context)
-                                                                    .bodyMedium
-                                                                    .override(
-                                                                      font: GoogleFonts
-                                                                          .inter(
-                                                                        fontWeight: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontWeight,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                      fontSize:
-                                                                          16.0,
-                                                                      letterSpacing:
-                                                                          0.0,
-                                                                      fontWeight: FlutterFlowTheme.of(
-                                                                              context)
-                                                                          .bodyMedium
-                                                                          .fontWeight,
-                                                                      fontStyle: FlutterFlowTheme.of(
-                                                                              context)
-                                                                          .bodyMedium
-                                                                          .fontStyle,
-                                                                    ),
-                                                              ),
-                                                              TextoTablaCompleto(
-                                                                dateTimeFormat(
-                                                                    "yMMMd",
-                                                                    categoriasItem
-                                                                        .creadoEn!),
-                                                                style: FlutterFlowTheme.of(
-                                                                        context)
-                                                                    .bodyMedium
-                                                                    .override(
-                                                                      font: GoogleFonts
-                                                                          .inter(
-                                                                        fontWeight: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontWeight,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                      fontSize:
-                                                                          16.0,
-                                                                      letterSpacing:
-                                                                          0.0,
-                                                                      fontWeight: FlutterFlowTheme.of(
-                                                                              context)
-                                                                          .bodyMedium
-                                                                          .fontWeight,
-                                                                      fontStyle: FlutterFlowTheme.of(
-                                                                              context)
-                                                                          .bodyMedium
-                                                                          .fontStyle,
-                                                                    ),
-                                                              ),
-                                                              TextoTablaCompleto(
-                                                                categoriasItem
-                                                                    .estado!,
-                                                                style: FlutterFlowTheme.of(
-                                                                        context)
-                                                                    .bodyMedium
-                                                                    .override(
-                                                                      font: GoogleFonts
-                                                                          .inter(
-                                                                        fontWeight: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontWeight,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                      fontSize:
-                                                                          16.0,
-                                                                      letterSpacing:
-                                                                          0.0,
-                                                                      fontWeight: FlutterFlowTheme.of(
-                                                                              context)
-                                                                          .bodyMedium
-                                                                          .fontWeight,
-                                                                      fontStyle: FlutterFlowTheme.of(
-                                                                              context)
-                                                                          .bodyMedium
-                                                                          .fontStyle,
-                                                                    ),
-                                                              ),
-                                                              Row(
-                                                                mainAxisSize:
-                                                                    MainAxisSize
-                                                                        .max,
-                                                                children: [
-                                                                  Builder(
-                                                                    builder:
-                                                                        (context) =>
-                                                                            InkWell(
-                                                                      splashColor:
-                                                                          Colors
-                                                                              .transparent,
-                                                                      focusColor:
-                                                                          Colors
-                                                                              .transparent,
-                                                                      hoverColor:
-                                                                          Colors
-                                                                              .transparent,
-                                                                      highlightColor:
-                                                                          Colors
-                                                                              .transparent,
-                                                                      onTap:
-                                                                          () async {
-                                                                        await showDialog(
-                                                                          context:
-                                                                              context,
-                                                                          builder:
-                                                                              (dialogContext) {
-                                                                            return Dialog(
-                                                                              elevation: 0,
-                                                                              insetPadding: const EdgeInsets.all(16.0),
-                                                                              backgroundColor: Colors.transparent,
-                                                                              alignment: AlignmentDirectional(0.0, 0.0).resolve(Directionality.of(context)),
-                                                                              child: GestureDetector(
-                                                                                onTap: () {
-                                                                                  FocusScope.of(dialogContext).unfocus();
-                                                                                  FocusManager.instance.primaryFocus?.unfocus();
-                                                                                },
-                                                                                child: EditarCategoriaWidget(
-                                                                                  categoriarow: categoriasItem,
-                                                                                  onGuardado: _actualizarListado,
-                                                                                ),
-                                                                              ),
-                                                                            );
-                                                                          },
-                                                                        );
-                                                                      },
-                                                                      child: Container(
-                                                                        width: 34.0,
-                                                                        height: 34.0,
-                                                                        decoration: BoxDecoration(
-                                                                          color: FlutterFlowTheme.of(context).warning,
-                                                                          borderRadius: BorderRadius.circular(10.0),
-                                                                        ),
-                                                                        child: Icon(Icons.edit,
-                                                                            color: FlutterFlowTheme.of(context).info,
-                                                                            size: 18.0),
-                                                                      ),
-                                                                    ),
-                                                                  ),
-                                                                  Builder(
-                                                                    builder:
-                                                                        (context) =>
-                                                                            InkWell(
-                                                                      splashColor:
-                                                                          Colors
-                                                                              .transparent,
-                                                                      focusColor:
-                                                                          Colors
-                                                                              .transparent,
-                                                                      hoverColor:
-                                                                          Colors
-                                                                              .transparent,
-                                                                      highlightColor:
-                                                                          Colors
-                                                                              .transparent,
-                                                                      onTap:
-                                                                          () async {
-                                                                        await showDialog(
-                                                                          context:
-                                                                              context,
-                                                                          builder:
-                                                                              (dialogContext) {
-                                                                            return Dialog(
-                                                                              elevation: 0,
-                                                                              insetPadding: const EdgeInsets.all(16.0),
-                                                                              backgroundColor: Colors.transparent,
-                                                                              alignment: AlignmentDirectional(0.0, 0.0).resolve(Directionality.of(context)),
-                                                                              child: GestureDetector(
-                                                                                onTap: () {
-                                                                                  FocusScope.of(dialogContext).unfocus();
-                                                                                  FocusManager.instance.primaryFocus?.unfocus();
-                                                                                },
-                                                                                child: NotificacioneliminarWidget(
-                                                                                  titulo: 'Eliminar categoria',
-                                                                                  texto: '¿Seguro de borrar esta categoria?',
-                                                                                  succes: false,
-                                                                                  action: () async {
-                                                                                    await CategoriasTable().delete(
-                                                                                      matchingRows: (rows) => rows.eqOrNull(
-                                                                                        'id',
-                                                                                        categoriasItem.id,
-                                                                                      ),
-                                                                                    );
-                                                                                    await showDialog(
-                                                                                      context: context,
-                                                                                      builder: (dialogContext) {
-                                                                                        return Dialog(
-                                                                                          elevation: 0,
-                                                                                          insetPadding: const EdgeInsets.all(16.0),
-                                                                                          backgroundColor: Colors.transparent,
-                                                                                          alignment: AlignmentDirectional(0.0, 0.0).resolve(Directionality.of(context)),
-                                                                                          child: GestureDetector(
-                                                                                            onTap: () {
-                                                                                              FocusScope.of(dialogContext).unfocus();
-                                                                                              FocusManager.instance.primaryFocus?.unfocus();
-                                                                                            },
-                                                                                            child: Notificacion2Widget(
-                                                                                              titulo: 'Categoria',
-                                                                                              texto: 'Categoria eliminada exitosamente',
-                                                                                              boton: 'Aceptar',
-                                                                                              succes: true,
-                                                                                              action: () async {
-                                                                                                context.pushNamed(
-                                                                                                  CategoriasWidget.routeName,
-                                                                                                  extra: <String, dynamic>{
-                                                                                                    '__transition_info__': TransitionInfo(
-                                                                                                      hasTransition: true,
-                                                                                                      transitionType: PageTransitionType.fade,
-                                                                                                      duration: Duration(milliseconds: 0),
-                                                                                                    ),
-                                                                                                  },
-                                                                                                );
-                                                                                              },
-                                                                                            ),
-                                                                                          ),
-                                                                                        );
-                                                                                      },
-                                                                                    );
-                                                                                  },
-                                                                                ),
-                                                                              ),
-                                                                            );
-                                                                          },
-                                                                        );
-                                                                      },
-                                                                      child: Container(
-                                                                        width: 35.0,
-                                                                        height: 35.0,
-                                                                        decoration: BoxDecoration(
-                                                                          color: const Color(0xFFB81C2C),
-                                                                          borderRadius: BorderRadius.circular(10.0),
-                                                                        ),
-                                                                        child: Icon(Icons.close,
-                                                                            color: FlutterFlowTheme.of(context).info,
-                                                                            size: 18.0),
-                                                                      ),
-                                                                    ),
-                                                                  ),
-                                                                ].divide(SizedBox(
-                                                                    width:
-                                                                        10.0)),
-                                                              ),
-                                                            ]
-                                                                .map((c) =>
-                                                                    DataCell(c))
-                                                                .toList(),
-                                                          ),
-                                                          paginated: true,
-                                                          selectable: false,
-                                                          hidePaginator: false,
-                                                          showFirstLastButtons:
-                                                              true,
-                                                          width:
-                                                              MediaQuery.sizeOf(
-                                                                          context)
-                                                                      .width *
-                                                                  1.0,
-                                                          height:
-                                                              MediaQuery.sizeOf(
-                                                                          context)
-                                                                      .height *
-                                                                  1.0,
-                                                          headingRowHeight:
-                                                              56.0,
-                                                          dataRowHeight: 90.0,
-                                                          columnSpacing: 20.0,
-                                                          headingRowColor:
-                                                              Color(0xFFFBFAF9),
-                                                          borderRadius:
-                                                              BorderRadius
-                                                                  .circular(
-                                                                      20.0),
-                                                          addHorizontalDivider:
-                                                              true,
-                                                          addTopAndBottomDivider:
-                                                              false,
-                                                          hideDefaultHorizontalDivider:
-                                                              false,
-                                                          horizontalDividerColor:
-                                                              Color(0x075E594E),
-                                                          horizontalDividerThickness:
-                                                              0.5,
-                                                          addVerticalDivider:
-                                                              false,
+                                                        return _buildCategoryGrid(
+                                                          categoriasFiltradas,
                                                         );
                                                       },
                                                     ),
@@ -1581,6 +1373,200 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _CategoryTotalLoadingSkeleton extends StatelessWidget {
+  const _CategoryTotalLoadingSkeleton();
+
+  @override
+  Widget build(BuildContext context) => const Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AdminSkeletonBlock(width: 116, height: 14),
+          SizedBox(width: 8),
+          AdminSkeletonBlock(width: 30, height: 20),
+        ],
+      );
+}
+
+class _CategoryCardsLoadingSkeleton extends StatelessWidget {
+  const _CategoryCardsLoadingSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final panelHeight =
+        (MediaQuery.sizeOf(context).height - 330).clamp(360.0, 650.0).toDouble();
+
+    return SizedBox(
+      height: panelHeight,
+      child: Column(
+        children: [
+          Expanded(
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = constraints.maxWidth >= 1320
+                    ? 4
+                    : constraints.maxWidth >= 980
+                        ? 3
+                        : constraints.maxWidth >= 620
+                            ? 2
+                            : 1;
+
+                return GridView.builder(
+                  padding: EdgeInsets.zero,
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: columns,
+                    crossAxisSpacing: 16,
+                    mainAxisSpacing: 16,
+                    mainAxisExtent: 176,
+                  ),
+                  itemCount: 10,
+                  itemBuilder: (context, index) =>
+                      const _CategoryCardLoadingSkeleton(),
+                );
+              },
+            ),
+          ),
+          const SizedBox(height: 48, child: _CategoryPaginationLoadingSkeleton()),
+        ],
+      ),
+    );
+  }
+}
+
+class _CategoryCardLoadingSkeleton extends StatelessWidget {
+  const _CategoryCardLoadingSkeleton();
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE3E5E3)),
+        ),
+        child: Column(
+          children: [
+            const Row(
+              children: [
+                AdminSkeletonBlock(width: 42, height: 42),
+                SizedBox(width: 10),
+                Expanded(
+                  child: AdminSkeletonBlock(width: 118, height: 17),
+                ),
+                SizedBox(width: 8),
+                AdminSkeletonBlock(
+                  width: 62,
+                  height: 24,
+                  color: Color(0xFFE9F4EC),
+                  borderRadius: BorderRadius.all(Radius.circular(20)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            const Expanded(
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        AdminSkeletonBlock(width: 92, height: 13),
+                        SizedBox(height: 5),
+                        AdminSkeletonBlock(width: 28, height: 18),
+                      ],
+                    ),
+                  ),
+                  SizedBox(
+                    height: 38,
+                    child: VerticalDivider(
+                      width: 1,
+                      color: Color(0xFFD5D8D5),
+                    ),
+                  ),
+                  Expanded(
+                    child: Padding(
+                      padding: EdgeInsets.only(left: 14),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          AdminSkeletonBlock(width: 78, height: 13),
+                          SizedBox(height: 5),
+                          AdminSkeletonBlock(width: 28, height: 18),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.only(top: 8),
+              decoration: const BoxDecoration(
+                border: Border(top: BorderSide(color: Color(0xFFE8E9E7))),
+              ),
+              child: const Row(
+                children: [
+                  AdminSkeletonBlock(width: 17, height: 17),
+                  SizedBox(width: 8),
+                  Expanded(child: AdminSkeletonBlock(width: 96, height: 15)),
+                  AdminSkeletonBlock(
+                    width: 36,
+                    height: 36,
+                    color: Color(0xFFFFE6A6),
+                    borderRadius: BorderRadius.all(Radius.circular(9)),
+                  ),
+                  SizedBox(width: 8),
+                  AdminSkeletonBlock(
+                    width: 36,
+                    height: 36,
+                    color: Color(0xFFF3D5D8),
+                    borderRadius: BorderRadius.all(Radius.circular(9)),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+}
+
+class _CategoryPaginationLoadingSkeleton extends StatelessWidget {
+  const _CategoryPaginationLoadingSkeleton();
+
+  @override
+  Widget build(BuildContext context) {
+    final compact = MediaQuery.sizeOf(context).width < 700;
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: [
+        AdminSkeletonBlock(width: compact ? 40 : 96, height: 14),
+        const SizedBox(width: 8),
+        const AdminSkeletonBlock(
+          width: 70,
+          height: 36,
+          borderRadius: BorderRadius.all(Radius.circular(8)),
+        ),
+        const SizedBox(width: 18),
+        const AdminSkeletonBlock(width: 82, height: 14),
+        const SizedBox(width: 12),
+        if (!compact) ...[
+          const AdminSkeletonBlock(width: 24, height: 24),
+          const SizedBox(width: 12),
+        ],
+        const AdminSkeletonBlock(width: 24, height: 24),
+        const SizedBox(width: 12),
+        const AdminSkeletonBlock(width: 24, height: 24),
+        if (!compact) ...[
+          const SizedBox(width: 12),
+          const AdminSkeletonBlock(width: 24, height: 24),
+        ],
+      ],
     );
   }
 }

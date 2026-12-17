@@ -1,8 +1,13 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:google_fonts/src/google_fonts_base.dart' as fonts;
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:hulp_admin/app_state.dart';
@@ -12,8 +17,32 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+class _FuentesDashboardPrueba implements AssetManifest {
+  @override
+  List<String> listAssets() => [
+        for (final family in ['Inter', 'InterTight'])
+          for (final weight in [
+            'Thin',
+            'ExtraLight',
+            'Light',
+            'Regular',
+            'Medium',
+            'SemiBold',
+            'Bold',
+            'ExtraBold',
+            'Black',
+          ])
+            for (final italic in ['', 'Italic'])
+              'test_fonts/$family-$weight$italic.ttf',
+      ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late ByteData fontBytes;
   const cliente =
       'Cliente con nombres y apellidos largos para comprobar toda la información';
   const proveedor =
@@ -21,6 +50,17 @@ void main() {
   const asunto =
       'Solicitud de soporte con una descripción extensa que debe verse completa';
   setUpAll(() async {
+    final config =
+        jsonDecode(await File('.dart_tool/package_config.json').readAsString())
+            as Map;
+    final flutter = (config['packages'] as List)
+        .firstWhere((package) => package['name'] == 'flutter') as Map;
+    final root = Uri.parse('${flutter['rootUri']}/');
+    fontBytes = ByteData.sublistView(
+        await File.fromUri(root.resolve('../flutter_tools/static/Ahem.ttf'))
+            .readAsBytes());
+    GoogleFonts.config.allowRuntimeFetching = false;
+    fonts.assetManifest = _FuentesDashboardPrueba();
     SharedPreferences.setMockInitialValues({});
     await FFAppState().initializePersistedState();
     await Supabase.initialize(
@@ -34,6 +74,7 @@ void main() {
             data = {
               'servicios_pendientes': 1234,
               'servicios_activos': 123,
+              'servicios_aceptados': 18,
               'solicitudes_hoy_entrantes': 1234,
               'solicitudes_hoy_activas': 1234,
               'solicitudes_hoy_finalizadas': 1234,
@@ -79,6 +120,15 @@ void main() {
       }),
     );
   });
+  setUp(() {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMessageHandler('flutter/assets', (message) {
+      final name = utf8.decode(message!.buffer.asUint8List());
+      if (name.startsWith('test_fonts/')) return Future.value(fontBytes);
+      return messenger.delegate.send('flutter/assets', message);
+    });
+  });
   tearDownAll(() => Supabase.instance.dispose());
 
   for (final (width, textScale, menuOpen) in [
@@ -113,6 +163,9 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.text('Solicitudes pendientes'), findsOneWidget);
+      expect(find.text('Servicios aceptados'), findsOneWidget);
+      expect(find.text('18'), findsOneWidget);
+      expect(find.text('123'), findsNothing);
       expect(find.text(asunto), findsOneWidget);
       expect(
           find.byType(SingleChildScrollView).evaluate().where((element) =>

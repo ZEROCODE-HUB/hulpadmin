@@ -31,6 +31,10 @@ class UsuariosModel extends FlutterFlowModel<UsuariosWidget> {
   // State field(s) for DropDown widget.
   String? dropDownValue;
   FormFieldController<String>? dropDownValueController;
+  String? origenFiltroValue;
+  FormFieldController<String>? origenFiltroValueController;
+  String? tipoDocumentoFiltroValue;
+  FormFieldController<String>? tipoDocumentoFiltroValueController;
   // State field(s) for PaginatedDataTable widget.
   final paginatedDataTableController =
       FlutterFlowDataTableController<VwListaUsuariosConServiciosRow>();

@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import '/backend/agenda_solicitudes.dart';
 
 enum TipoActividadSolicitud {
   creada,
@@ -7,7 +8,10 @@ enum TipoActividadSolicitud {
   iniciada,
   finalizada,
   financiera,
+  horaOperativa,
   asignacion,
+  marcador,
+  confirmacionWhatsApp,
 }
 
 typedef CambioSolicitud = ({String campo, String anterior, String nuevo});
@@ -29,11 +33,12 @@ class ActividadSolicitud {
   final String? motivo;
   final List<CambioSolicitud> cambios;
 
-  bool get esFinanciera => tipo == TipoActividadSolicitud.financiera;
+  bool get esCambio =>
+      tipo == TipoActividadSolicitud.financiera ||
+      tipo == TipoActividadSolicitud.horaOperativa;
 
   // Colombia usa UTC−5 durante todo el año para las fechas de Hulp.
-  DateTime get fechaColombia =>
-      fecha.toUtc().subtract(const Duration(hours: 5));
+  DateTime get fechaColombia => relojBogota(fecha);
 }
 
 const _operaciones = {
@@ -50,13 +55,50 @@ const _operaciones = {
   ),
   'termine': (TipoActividadSolicitud.finalizada, 'Servicio finalizado'),
   'finalizar_admin': (TipoActividadSolicitud.finalizada, 'Servicio finalizado'),
-  'publicar_oferta': (TipoActividadSolicitud.asignacion, 'Asignación actualizada'),
+  'corregir_hora_agenda': (
+    TipoActividadSolicitud.horaOperativa,
+    'Hora operativa corregida'
+  ),
+  'publicar_oferta': (
+    TipoActividadSolicitud.asignacion,
+    'Asignación actualizada'
+  ),
   'rechazar_oferta': (TipoActividadSolicitud.asignacion, 'Oferta rechazada'),
   'vencer_oferta': (TipoActividadSolicitud.asignacion, 'Venció sin aceptación'),
-  'reabrir_medianoche': (TipoActividadSolicitud.asignacion, 'Oferta abierta a medianoche'),
-  'cancelar_proveedor': (TipoActividadSolicitud.asignacion, 'Cancelación del proveedor'),
-  'reemplazar_proveedor': (TipoActividadSolicitud.asignacion, 'Proveedor reemplazado'),
+  'reabrir_medianoche': (
+    TipoActividadSolicitud.asignacion,
+    'Oferta abierta a medianoche'
+  ),
+  'cancelar_proveedor': (
+    TipoActividadSolicitud.asignacion,
+    'Cancelación del proveedor'
+  ),
+  'reemplazar_proveedor': (
+    TipoActividadSolicitud.asignacion,
+    'Proveedor reemplazado'
+  ),
   'perfil_enviado': (TipoActividadSolicitud.asignacion, 'Perfil enviado'),
+  'marcador_revision_activado': (
+    TipoActividadSolicitud.marcador,
+    'Revisión activada'
+  ),
+  'marcador_revision_retirado': (
+    TipoActividadSolicitud.marcador,
+    'Revisión retirada'
+  ),
+  'marcador_cambio_activado': (
+    TipoActividadSolicitud.marcador,
+    'Cambio activado'
+  ),
+  'marcador_cambio_retirado': (
+    TipoActividadSolicitud.marcador,
+    'Cambio retirado'
+  ),
+  'facturar': (TipoActividadSolicitud.financiera, 'Factura registrada'),
+  'confirmar_whatsapp': (
+    TipoActividadSolicitud.confirmacionWhatsApp,
+    'Confirmada por WhatsApp',
+  ),
 };
 
 const _camposEditables = {
@@ -227,13 +269,40 @@ List<ActividadSolicitud> leerActividadesSolicitud(Map historial) {
   for (final evento in (historial['eventos'] as List).cast<Map>()) {
     final operacion = _operaciones[evento['accion']];
     if (operacion == null) continue;
+    final detalles = evento['detalles'] as Map?;
+    final correccion = operacion.$1 == TipoActividadSolicitud.horaOperativa;
+    final paso = correccion
+        ? PasoAgenda.values
+            .where((p) => p.accion == detalles?['paso'])
+            .firstOrNull
+        : null;
+    String formatoHora(Object? hora) {
+      final instante = DateTime.tryParse(hora?.toString() ?? '');
+      return instante == null
+          ? 'Sin hora registrada'
+          : DateFormat('dd/MM/yyyy HH:mm:ss').format(relojBogota(instante));
+    }
+
     actividades.add(ActividadSolicitud(
       tipo: operacion.$1,
       titulo: operacion.$2,
       fecha: DateTime.parse(evento['fecha'] as String),
-      autor: evento['accion'] == 'cancelar_proveedor' && evento['detalles'] is Map
-          ? _texto((evento['detalles'] as Map)['nombre']) ?? _autor(evento['autor'] as Map?)
-          : _autor(evento['autor'] as Map?),
+      autor:
+          evento['accion'] == 'cancelar_proveedor' && evento['detalles'] is Map
+              ? _texto((evento['detalles'] as Map)['nombre']) ??
+                  _autor(evento['autor'] as Map?)
+              : _autor(evento['autor'] as Map?),
+      motivo: operacion.$1 == TipoActividadSolicitud.marcador || correccion
+          ? _texto(detalles?['motivo'])
+          : null,
+      cambios: [
+        if (correccion)
+          (
+            campo: paso?.etiqueta ?? 'Paso operativo',
+            anterior: formatoHora(detalles?['hora_anterior']),
+            nuevo: formatoHora(detalles?['hora_nueva'])
+          ),
+      ],
     ));
   }
   final revisiones = (historial['revisiones'] as List).cast<Map>().toList()
