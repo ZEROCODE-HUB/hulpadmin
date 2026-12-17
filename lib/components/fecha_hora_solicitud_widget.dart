@@ -3,15 +3,19 @@ import '/components/hulp_input_decoration.dart';
 
 import '/flutter_flow/flutter_flow_theme.dart';
 
-/// Parses the only supported manual-entry format: `h:mmam` or `h:mmpm`.
+const _ejemplosHoraValidos = '9:30am o 9:30AM (también pm/PM)';
+
+/// Parses manual-entry times in `h:mmam`/`h:mmpm` format, case-insensitively.
 DateTime? parseHoraSolicitud(String value) {
-  final match = RegExp(r'^([1-9]|1[0-2]):([0-5][0-9])(am|pm)$')
-      .firstMatch(value);
+  final match = RegExp(
+    r'^([1-9]|1[0-2]):([0-5][0-9])(am|pm)$',
+    caseSensitive: false,
+  ).firstMatch(value);
   if (match == null) return null;
 
   final hour12 = int.parse(match.group(1)!);
   final minute = int.parse(match.group(2)!);
-  final isPm = match.group(3) == 'pm';
+  final isPm = match.group(3)!.toLowerCase() == 'pm';
   final hour24 = (hour12 % 12) + (isPm ? 12 : 0);
   return DateTime(1970, 1, 1, hour24, minute);
 }
@@ -35,6 +39,9 @@ class FechaHoraSolicitudWidget extends StatefulWidget {
     this.initialTime,
     this.firstDate,
     this.lastDate,
+    this.calendarioCompacto = false,
+    this.habilitado = true,
+    this.layoutBuilder,
   });
 
   final DateTime? initialDate;
@@ -45,6 +52,10 @@ class FechaHoraSolicitudWidget extends StatefulWidget {
   final ValueChanged<DateTime?> onTimeChanged;
   final bool showInstructions;
   final String timeLabel;
+  final bool calendarioCompacto;
+  final bool habilitado;
+  final Widget Function(BuildContext context, Widget calendario, Widget hora)?
+      layoutBuilder;
 
   @override
   State<FechaHoraSolicitudWidget> createState() =>
@@ -85,7 +96,9 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
     _selectedDate = widget.initialDate == null
         ? null
         : DateUtils.dateOnly(widget.initialDate!);
-    final initialMonth = _selectedDate ?? DateTime.now();
+    final hoy = DateUtils.dateOnly(DateTime.now());
+    final initialMonth =
+        _selectedDate ?? (hoy.isAfter(_lastDate) ? _lastDate : hoy);
     _visibleMonth = DateTime(initialMonth.year, initialMonth.month);
     _timeController = TextEditingController(
       text: formatHoraSolicitud(widget.initialTime),
@@ -130,13 +143,15 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
     final parsedTime = parseHoraSolicitud(_timeController.text);
     setState(() {
       _showValidationErrors = true;
-      _timeError = parsedTime == null ? 'Use el formato 9:30am.' : null;
+      _timeError =
+          parsedTime == null ? 'Use el formato $_ejemplosHoraValidos.' : null;
     });
     return _selectedDate != null && parsedTime != null;
   }
 
   void _changeMonth(int offset) {
-    final nextMonth = DateTime(_visibleMonth.year, _visibleMonth.month + offset);
+    final nextMonth =
+        DateTime(_visibleMonth.year, _visibleMonth.month + offset);
     final monthStart = DateTime(nextMonth.year, nextMonth.month);
     final monthEnd = DateTime(nextMonth.year, nextMonth.month + 1, 0);
     if (monthEnd.isBefore(_firstDate) || monthStart.isAfter(_lastDate)) return;
@@ -152,9 +167,10 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
   void _onTimeChanged(String value) {
     final parsed = parseHoraSolicitud(value);
     setState(() {
-      _timeError = value.isEmpty || parsed != null
-          ? null
-          : 'Use el formato 9:30am.';
+      _timeError =
+          value.isEmpty || parsed != null
+              ? null
+              : 'Use el formato $_ejemplosHoraValidos.';
     });
     widget.onTimeChanged(parsed);
   }
@@ -165,9 +181,10 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
     final primary = theme.primary;
     final disabled = theme.secondaryText;
     final firstWeekdayOffset = DateTime(
-      _visibleMonth.year,
-      _visibleMonth.month,
-    ).weekday - 1;
+          _visibleMonth.year,
+          _visibleMonth.month,
+        ).weekday -
+        1;
     final daysInMonth = DateTime(
       _visibleMonth.year,
       _visibleMonth.month + 1,
@@ -180,7 +197,7 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
     final canGoForward = DateTime(nextMonth.year, nextMonth.month)
         .isBefore(DateTime(_lastDate.year, _lastDate.month + 1));
 
-    return Column(
+    final calendario = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (widget.showInstructions) ...[
@@ -204,7 +221,9 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
                 children: [
                   IconButton(
                     tooltip: 'Mes anterior',
-                    onPressed: canGoBack ? () => _changeMonth(-1) : null,
+                    onPressed: widget.habilitado && canGoBack
+                        ? () => _changeMonth(-1)
+                        : null,
                     icon: const Icon(Icons.chevron_left),
                     color: primary,
                   ),
@@ -219,7 +238,9 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
                   ),
                   IconButton(
                     tooltip: 'Mes siguiente',
-                    onPressed: canGoForward ? () => _changeMonth(1) : null,
+                    onPressed: widget.habilitado && canGoForward
+                        ? () => _changeMonth(1)
+                        : null,
                     icon: const Icon(Icons.chevron_right),
                     color: primary,
                   ),
@@ -244,10 +265,13 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
               GridView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                itemCount: 42,
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                itemCount: widget.calendarioCompacto
+                    ? firstWeekdayOffset + daysInMonth
+                    : 42,
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
                   crossAxisCount: 7,
                   childAspectRatio: 1.35,
+                  mainAxisExtent: widget.calendarioCompacto ? 43 : null,
                 ),
                 itemBuilder: (context, index) {
                   final dayNumber = index - firstWeekdayOffset + 1;
@@ -261,16 +285,21 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
                   );
                   final isSelected = _selectedDate != null &&
                       DateUtils.isSameDay(_selectedDate, date);
-                  final isEnabled = !date.isBefore(_firstDate) &&
-                      !date.isAfter(_lastDate);
+                  final isEnabled =
+                      !date.isBefore(_firstDate) && !date.isAfter(_lastDate);
+                  final forma = widget.calendarioCompacto
+                      ? const CircleBorder()
+                      : const StadiumBorder();
                   return Padding(
                     padding: const EdgeInsets.all(2),
                     child: Material(
                       color: isSelected ? primary : Colors.transparent,
-                      shape: const StadiumBorder(),
+                      shape: forma,
                       child: InkWell(
-                        customBorder: const StadiumBorder(),
-                        onTap: isEnabled ? () => _selectDate(date) : null,
+                        customBorder: forma,
+                        onTap: widget.habilitado && isEnabled
+                            ? () => _selectDate(date)
+                            : null,
                         child: Center(
                           child: Text(
                             '$dayNumber',
@@ -301,7 +330,11 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
             style: theme.bodySmall.copyWith(color: theme.error),
           ),
         ],
-        const SizedBox(height: 16),
+      ],
+    );
+    final hora = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
         Text(
           widget.timeLabel,
           style: theme.bodyMedium.copyWith(fontWeight: FontWeight.w600),
@@ -309,34 +342,44 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
         const SizedBox(height: 8),
         TextField(
           controller: _timeController,
+          enabled: widget.habilitado,
           keyboardType: TextInputType.text,
           textCapitalization: TextCapitalization.none,
           autocorrect: false,
           onChanged: _onTimeChanged,
-          decoration: decorarInputHulp(context, InputDecoration(
-            hintText: '9:30am',
-            errorText: _showValidationErrors || _timeError != null
-                ? _timeError ??
-                    (_timeController.text.isEmpty
-                        ? 'Escriba la hora en formato 9:30am.'
-                        : null)
-                : null,
-            filled: true,
-            fillColor: theme.secondaryBackground,
-            contentPadding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: theme.alternate),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: primary, width: 1.5),
-            ),
-          ), etiqueta: 'Hora'),
+          decoration: decorarInputHulp(
+              context,
+              InputDecoration(
+                hintText: '9:30am',
+                errorText: _showValidationErrors || _timeError != null
+                    ? _timeError ??
+                        (_timeController.text.isEmpty
+                            ? 'Escriba la hora. Ejemplo: $_ejemplosHoraValidos.'
+                            : null)
+                    : null,
+                filled: true,
+                fillColor: theme.secondaryBackground,
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+                border:
+                    OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: theme.alternate),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(color: primary, width: 1.5),
+                ),
+              ),
+              etiqueta: 'Hora'),
         ),
       ],
     );
+    return widget.layoutBuilder?.call(context, calendario, hora) ??
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [calendario, const SizedBox(height: 16), hora],
+        );
   }
 }

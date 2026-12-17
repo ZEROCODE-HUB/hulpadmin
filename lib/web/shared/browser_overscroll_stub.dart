@@ -1,0 +1,1 @@
+void setHorizontalBrowserOverscrollBlocked(bool blocked) {}

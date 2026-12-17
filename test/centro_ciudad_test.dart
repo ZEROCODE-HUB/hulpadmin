@@ -43,34 +43,73 @@ http.Response respuesta(List<dynamic> resultados) => http.Response(
     );
 
 void main() {
-  test('valida ciudad/departamento/país y comparte peticiones concurrentes',
+  test('reintenta Arauca en su departamento y prefiere el centro urbano',
+      () async {
+    final consultas = <String?>[];
+    Map<String, dynamic> lugar(
+        String tipo, double latitud, String departamento) {
+      final resultado = resultadoCiudad(
+        ciudad: 'Arauca',
+        departamento: departamento,
+        latitud: latitud,
+        longitud: -70.754,
+      );
+      resultado['types'] = [tipo, 'political'];
+      final componentes = resultado['address_components'] as List;
+      if (tipo == 'administrative_area_level_1') {
+        componentes.removeAt(0);
+      } else {
+        componentes[0]['types'] = [tipo];
+      }
+      return resultado;
+    }
+
+    await http.runWithClient(() async {
+      expect(await PlacesService('test').resolverCentroCiudad('Arauca'),
+          const Coordenadas(7.087, -70.754));
+      expect(consultas, ['Arauca, Colombia', 'Arauca, Arauca, Colombia']);
+    },
+        () => MockClient((request) async {
+              consultas.add(request.url.queryParameters['address']);
+              expect(request.url.queryParameters['components'], 'country:CO');
+              return respuesta(consultas.length == 1
+                  ? [lugar('administrative_area_level_1', 6.547, 'Arauca')]
+                  : [
+                      lugar('administrative_area_level_2', 6.780, 'Arauca'),
+                      lugar('locality', 7.087, 'Arauca'),
+                      lugar('locality', 8.000, 'Otro'),
+                    ]);
+            }));
+  });
+
+  test('busca Pereira por ciudad y país y comparte peticiones concurrentes',
       () async {
     var consultas = 0;
     final pendiente = Completer<http.Response>();
     await http.runWithClient(() async {
       final servicio = PlacesService('test');
-      final primero =
-          servicio.resolverCentroCiudad('Medellín', departamento: 'Antioquia');
-      final segundo =
-          servicio.resolverCentroCiudad('Medellín', departamento: 'Antioquia');
+      final primero = servicio.resolverCentroCiudad('Pereira');
+      final segundo = servicio.resolverCentroCiudad('Pereira');
+      const centroPereira = Coordenadas(4.81, -75.7);
       pendiente.complete(respuesta([
         resultadoCiudad(ciudad: 'Cali'),
-        resultadoCiudad(pais: 'US'),
-        resultadoCiudad(departamento: 'Otro'),
-        resultadoCiudad(),
+        resultadoCiudad(ciudad: 'Pereira', pais: 'US'),
+        resultadoCiudad(
+          ciudad: 'Pereira',
+          departamento: 'Risaralda',
+          latitud: centroPereira.latitud,
+          longitud: centroPereira.longitud,
+        ),
       ]));
-      expect(await primero, const Coordenadas(6.24, -75.58));
-      expect(await segundo, const Coordenadas(6.24, -75.58));
-      expect(
-          await servicio.resolverCentroCiudad('medellin',
-              departamento: 'Antioquia'),
-          const Coordenadas(6.24, -75.58));
+      expect(await primero, centroPereira);
+      expect(await segundo, centroPereira);
+      expect(await servicio.resolverCentroCiudad('pereira'), centroPereira);
       expect(consultas, 1);
     },
         () => MockClient((request) {
               consultas++;
-              expect(request.url.queryParameters['address'],
-                  'Medellín, Antioquia, Colombia');
+              expect(
+                  request.url.queryParameters['address'], 'Pereira, Colombia');
               expect(request.url.queryParameters['components'], 'country:CO');
               return pendiente.future;
             }));
@@ -95,8 +134,10 @@ void main() {
                 ]);
               }
               if (consultas == 2) {
-                return respuesta(
-                    [resultadoCiudad(), resultadoCiudad(latitud: 7)]);
+                return respuesta([
+                  resultadoCiudad(),
+                  resultadoCiudad(departamento: 'Otro', latitud: 7),
+                ]);
               }
               return respuesta([resultadoCiudad()]);
             }));

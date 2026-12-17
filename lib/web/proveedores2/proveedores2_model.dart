@@ -4,6 +4,7 @@ import '/components/historial_servicios_widget.dart';
 import '/components/informacion_proveedor_widget.dart';
 import '/components/notificacion2_widget.dart';
 import '/flutter_flow/flutter_flow_drop_down.dart';
+import '/flutter_flow/flutter_flow_data_table.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/flutter_flow_widgets.dart';
@@ -33,6 +34,14 @@ class Proveedores2Model extends FlutterFlowModel<Proveedores2Widget> {
   // State field(s) for DropDown widget.
   String? dropDownValue;
   FormFieldController<String>? dropDownValueController;
+  String? ciudadFiltroValue;
+  FormFieldController<String>? ciudadFiltroValueController;
+  String? estadoFiltroValue;
+  FormFieldController<String>? estadoFiltroValueController;
+  String? resenasFiltroValue;
+  FormFieldController<String>? resenasFiltroValueController;
+  final paginatedDataTableController =
+      FlutterFlowDataTableController<VwProfesionalesCompletoRow>();
   // Listado de la categoria (sin la caja de busqueda). Se pagina en
   // profesionales_query.dart para no toparse con el limite de 1000 filas.
   Future<List<VwProfesionalesCompletoRow>>? listaCompletaRequest;
@@ -47,6 +56,7 @@ class Proveedores2Model extends FlutterFlowModel<Proveedores2Widget> {
     menuModel.dispose();
     textFieldbuscarFocusNode?.dispose();
     textFieldbuscarTextController?.dispose();
+    paginatedDataTableController.dispose();
   }
 
   /// Additional helper methods.

@@ -1,10 +1,12 @@
 import '/components/texto_tabla_completo.dart';
+import '/components/tooltip_sin_bloquear_scroll.dart';
 import '/backend/supabase/supabase.dart';
 import '/components/editar_cliente_modal.dart';
 import '/flutter_flow/dialog_helpers.dart';
 import '/components/crear_usuario_widget.dart';
 import '/components/nombre_cliente_text.dart';
 import '/flutter_flow/cliente_nombre_helpers.dart';
+import '/flutter_flow/tipo_documento.dart';
 import '/components/historial_servicios_widget.dart';
 import '/components/responsive_layout_rows.dart';
 import '/flutter_flow/flutter_flow_data_table.dart';
@@ -17,6 +19,7 @@ import '/flutter_flow/form_field_controller.dart';
 import '/web/menu/menu_widget.dart';
 import '/web/shared/admin_loading_skeleton.dart';
 import '/web/shared/admin_page_spacing.dart';
+import 'usuarios_loading_skeleton.dart';
 import 'dart:ui';
 import '/index.dart';
 import 'dart:async';
@@ -42,8 +45,55 @@ class UsuariosWidget extends StatefulWidget {
 }
 
 class _UsuariosWidgetState extends State<UsuariosWidget> {
+  static const String _todosOrigen = '__todos_origen__';
+  static const String _origenExterno = 'Externo';
+  static const String _origenAplicativo = 'Aplicativo';
+  static const String _todosTiposDocumento = '__todos_tipos_documento__';
+  static const String _sinTipoDocumento = '__sin_tipo_documento__';
+
   RealtimeChannel? _usuariosRealtimeChannel;
   Timer? _usuariosRefreshTimer;
+
+  Widget _avatarUsuarioFallback() => Container(
+        width: 52.0,
+        height: 52.0,
+        decoration: BoxDecoration(
+          color: const Color(0xFFE8F2EC),
+          shape: BoxShape.circle,
+          border: Border.all(color: const Color(0xFFD7E5DC)),
+        ),
+        child: Icon(
+          Icons.person_outline_rounded,
+          color: FlutterFlowTheme.of(context).primary,
+          size: 28.0,
+        ),
+      );
+
+  Widget _fotoUsuario(String? fotoPerfilUrl) {
+    final url = fotoPerfilUrl?.trim();
+    if (url == null || url.isEmpty) return _avatarUsuarioFallback();
+
+    return Container(
+      width: 52.0,
+      height: 52.0,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFFD7E5DC)),
+      ),
+      child: ClipOval(
+        child: Image.network(
+          url,
+          width: 52.0,
+          height: 52.0,
+          fit: BoxFit.cover,
+          loadingBuilder: (context, child, loadingProgress) =>
+              loadingProgress == null ? child : _avatarUsuarioFallback(),
+          errorBuilder: (context, error, stackTrace) =>
+              _avatarUsuarioFallback(),
+        ),
+      ),
+    );
+  }
 
   void _suscribirCambiosUsuarios() {
     _usuariosRealtimeChannel = SupaFlow.client
@@ -145,10 +195,128 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
               desc: true,
             )
             .toList();
-    return _applyFechaRegistroFilter(base);
+    final porFecha = _applyFechaRegistroFilter(base);
+    final origen = _model.origenFiltroValue ?? _todosOrigen;
+    final tipoDocumento =
+        _model.tipoDocumentoFiltroValue ?? _todosTiposDocumento;
+
+    return porFecha.where((usuario) {
+      if (origen == _origenExterno && usuario.usuarioExterno != true) {
+        return false;
+      }
+      if (origen == _origenAplicativo && usuario.usuarioExterno == true) {
+        return false;
+      }
+
+      final documento = usuario.tipoDocumento?.trim();
+      final documentoNormalizado =
+          documento == null ? null : _normalizarTipoDocumento(documento);
+      final sinDocumento = documentoNormalizado == null ||
+          documentoNormalizado.isEmpty ||
+          documentoNormalizado == 'sin documento';
+      if (tipoDocumento == _sinTipoDocumento) return sinDocumento;
+      if (tipoDocumento != _todosTiposDocumento &&
+          (sinDocumento || documentoNormalizado != tipoDocumento)) {
+        return false;
+      }
+      return true;
+    }).toList();
   }
 
-  Widget _buildUsersFilterBar(BuildContext context, {required int total}) {
+  String _normalizarTipoDocumento(String tipoDocumento) => (normalizarTipoDocumento(tipoDocumento) ?? '')
+      .trim()
+      .toLowerCase()
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .replaceAll('á', 'a')
+      .replaceAll('é', 'e')
+      .replaceAll('í', 'i')
+      .replaceAll('ó', 'o')
+      .replaceAll('ú', 'u')
+      .replaceAll('ü', 'u')
+      .replaceAll('ñ', 'n');
+
+  String _etiquetaTipoDocumento(String tipoDocumento) {
+    switch (_normalizarTipoDocumento(tipoDocumento)) {
+      case 'cedula de ciudadania':
+        return 'Cédula de ciudadanía';
+      case 'cedula de extranjeria':
+        return 'Cédula de extranjería';
+      case 'carnet de extranjeria':
+        return 'Carnet de extranjería';
+      default:
+        return tipoDocumento.trim();
+    }
+  }
+
+  Map<String, String> _tiposDocumentoDisponibles(
+    List<VwListaUsuariosConServiciosRow> usuarios,
+  ) {
+    final tipos = <String, String>{};
+    for (final usuario in usuarios) {
+      final tipo = usuario.tipoDocumento?.trim();
+      if (tipo == null || tipo.isEmpty) continue;
+
+      final clave = _normalizarTipoDocumento(tipo);
+      if (clave.isEmpty || clave == 'sin documento') continue;
+      tipos.putIfAbsent(clave, () => _etiquetaTipoDocumento(tipo));
+    }
+
+    final entradas = tipos.entries.toList()
+      ..sort((a, b) => a.key.compareTo(b.key));
+    return Map.fromEntries(entradas);
+  }
+
+  void _resetearPaginacionUsuarios() {
+    final paginador =
+        _model.paginatedDataTableController.paginatorController;
+    if (paginador.isAttached) paginador.goToFirstPage();
+  }
+
+  Widget _buildUsersDropdown({
+    required FormFieldController<String> controller,
+    required List<String> options,
+    required List<String> optionLabels,
+    required String hintText,
+    required ValueChanged<String?> onChanged,
+    double width = 220.0,
+  }) {
+    return LayoutBuilder(
+      builder: (context, constraints) => FlutterFlowDropDown<String>(
+        controller: controller,
+        options: options,
+        optionLabels: optionLabels,
+        onChanged: onChanged,
+        width: constraints.maxWidth.isFinite ? constraints.maxWidth : width,
+        height: 48.0,
+        textStyle: FlutterFlowTheme.of(context).bodyMedium.override(
+              font: GoogleFonts.inter(),
+              fontSize: 16.0,
+            ),
+        hintText: hintText,
+        icon: Icon(
+          Icons.keyboard_arrow_down_rounded,
+          color: FlutterFlowTheme.of(context).secondaryText,
+          size: 24.0,
+        ),
+        fillColor: const Color(0xFFFBFAF9),
+        elevation: 2.0,
+        borderColor: const Color(0xFFDFDFDF),
+        borderWidth: 1.0,
+        borderRadius: 8.0,
+        margin: const EdgeInsetsDirectional.fromSTEB(12.0, 0.0, 12.0, 0.0),
+        hidesUnderline: true,
+        isOverButton: false,
+        isSearchable: false,
+        isMultiSelect: false,
+      ),
+    );
+  }
+
+  Widget _buildUsersFilterBar(
+    BuildContext context, {
+    required int total,
+    required Map<String, String> tiposDocumento,
+  }) {
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -168,43 +336,68 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
               ),
         ),
         filters: [
-          LayoutBuilder(
-            builder: (context, constraints) => FlutterFlowDropDown<String>(
-              controller: _model.dropDownValueController ??=
-                  FormFieldController<String>(_model.dropDownValue),
-              options: [
-                'Recientes',
-                'Ultimos 7 dias',
-                'Ultimos 30 dias',
-              ],
-              onChanged: (value) => safeSetState(
-                () => _model.dropDownValue = value,
-              ),
-              width: constraints.maxWidth.isFinite
-                  ? constraints.maxWidth
-                  : 200.0,
-              height: 48.0,
-              textStyle: FlutterFlowTheme.of(context).bodyMedium.override(
-                    font: GoogleFonts.inter(),
-                    fontSize: 16.0,
-                  ),
-              hintText: 'Filtrar fecha',
-              icon: Icon(
-                Icons.keyboard_arrow_down_rounded,
-                color: FlutterFlowTheme.of(context).secondaryText,
-                size: 24.0,
-              ),
-              fillColor: Color(0xFFFBFAF9),
-              elevation: 2.0,
-              borderColor: Color(0xFFDFDFDF),
-              borderWidth: 1.0,
-              borderRadius: 8.0,
-              margin: EdgeInsetsDirectional.fromSTEB(12, 0, 12, 0),
-              hidesUnderline: true,
-              isOverButton: false,
-              isSearchable: false,
-              isMultiSelect: false,
-            ),
+          _buildUsersDropdown(
+            controller: _model.dropDownValueController ??=
+                FormFieldController<String>(_model.dropDownValue),
+            options: const [
+              'Recientes',
+              'Ultimos 7 dias',
+              'Ultimos 30 dias',
+            ],
+            optionLabels: const [
+              'Recientes',
+              'Últimos 7 días',
+              'Últimos 30 días',
+            ],
+            onChanged: (value) {
+              safeSetState(() => _model.dropDownValue = value);
+              _resetearPaginacionUsuarios();
+            },
+            hintText: 'Filtrar fecha',
+          ),
+          _buildUsersDropdown(
+            controller: _model.origenFiltroValueController ??=
+                FormFieldController<String>(_model.origenFiltroValue),
+            options: const [
+              _todosOrigen,
+              _origenExterno,
+              _origenAplicativo,
+            ],
+            optionLabels: const [
+              'Origen: Todos',
+              _origenExterno,
+              _origenAplicativo,
+            ],
+            onChanged: (value) {
+              safeSetState(
+                () => _model.origenFiltroValue = value ?? _todosOrigen,
+              );
+              _resetearPaginacionUsuarios();
+            },
+            hintText: 'Origen: Todos',
+          ),
+          _buildUsersDropdown(
+            controller: _model.tipoDocumentoFiltroValueController ??=
+                FormFieldController<String>(_model.tipoDocumentoFiltroValue),
+            options: [
+              _todosTiposDocumento,
+              _sinTipoDocumento,
+              ...tiposDocumento.keys,
+            ],
+            optionLabels: [
+              'Tipo documento: Todos',
+              'Sin documento',
+              ...tiposDocumento.values,
+            ],
+            onChanged: (value) {
+              safeSetState(
+                () => _model.tipoDocumentoFiltroValue =
+                    value ?? _todosTiposDocumento,
+              );
+              _resetearPaginacionUsuarios();
+            },
+            hintText: 'Tipo documento: Todos',
+            width: 280.0,
           ),
         ],
         summary: RichText(
@@ -237,6 +430,8 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
     _model = createModel(context, () => UsuariosModel());
 
     _model.dropDownValue ??= 'Recientes';
+    _model.origenFiltroValue ??= _todosOrigen;
+    _model.tipoDocumentoFiltroValue ??= _todosTiposDocumento;
     _suscribirCambiosUsuarios();
 
     _model.textController ??= TextEditingController();
@@ -623,10 +818,12 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                           builder: (context, snapshot) {
                             // Customize what your widget looks like when it's loading.
                             if (!snapshot.hasData) {
-                              return const AdminPageLoadingSkeleton(
-                                filterCount: 2,
-                                columnCount: 7,
-                                rowCount: 6,
+                              return UsuariosLoadingSkeleton(
+                                breadcrumb:
+                                    MenuWidget.breadcrumbEnBarraSuperior(context)
+                                        ? null
+                                        : _buildBreadcrumb(context),
+                                isShortViewport: isShortViewport,
                               );
                             }
                             List<VwListaUsuariosConServiciosRow>
@@ -647,15 +844,28 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                 builder: (context, snapshot) {
                                   // Customize what your widget looks like when it's loading.
                                   if (!snapshot.hasData) {
-                                    return const AdminPageLoadingSkeleton(
-                                      filterCount: 2,
-                                      columnCount: 7,
-                                      rowCount: 6,
+                                    return UsuariosLoadingSkeleton(
+                                      breadcrumb: MenuWidget
+                                              .breadcrumbEnBarraSuperior(
+                                                  context)
+                                          ? null
+                                          : _buildBreadcrumb(context),
+                                      isShortViewport: isShortViewport,
                                     );
                                   }
                                   List<VwListaUsuariosConServiciosRow>
                                       containerVwListaUsuariosConServiciosRowList =
                                       snapshot.data!;
+                                  final usuariosParaMostrar = _usuariosParaTabla(
+                                    filtroBusqueda:
+                                        containerfiltroVwListaUsuariosConServiciosRowList,
+                                    todos:
+                                        containerVwListaUsuariosConServiciosRowList,
+                                  );
+                                  final tiposDocumento =
+                                      _tiposDocumentoDisponibles(
+                                    containerVwListaUsuariosConServiciosRowList,
+                                  );
 
                                   return Container(
                                     decoration: BoxDecoration(),
@@ -721,7 +931,7 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                   builder: (context) =>
                                                       FFButtonWidget(
                                                     onPressed: () async {
-                                                      await showDialog(
+                                                      await showMapSafeDialog(
                                                         context: context,
                                                         builder:
                                                             (dialogContext) {
@@ -822,12 +1032,8 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                 0.0),
                                             child: _buildUsersFilterBar(
                                               context,
-                                              total: _usuariosParaTabla(
-                                                filtroBusqueda:
-                                                    containerfiltroVwListaUsuariosConServiciosRowList,
-                                                todos:
-                                                    containerVwListaUsuariosConServiciosRowList,
-                                              ).length,
+                                              total: usuariosParaMostrar.length,
+                                              tiposDocumento: tiposDocumento,
                                             ),
                                           ),
                                           Expanded(
@@ -846,12 +1052,7 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                   child: Builder(
                                                     builder: (context) {
                                                       final users =
-                                                          _usuariosParaTabla(
-                                                        filtroBusqueda:
-                                                            containerfiltroVwListaUsuariosConServiciosRowList,
-                                                        todos:
-                                                            containerVwListaUsuariosConServiciosRowList,
-                                                      );
+                                                          usuariosParaMostrar;
 
                                                       return FlutterFlowDataTable<
                                                           VwListaUsuariosConServiciosRow>(
@@ -860,6 +1061,41 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                         data: users,
                                                         columnsBuilder:
                                                             (onSortChanged) => [
+                                                          DataColumn2(
+                                                            label:
+                                                                DefaultTextStyle
+                                                                    .merge(
+                                                              softWrap: true,
+                                                              child: Text(
+                                                                'Foto',
+                                                                style: FlutterFlowTheme.of(
+                                                                        context)
+                                                                    .bodyMedium
+                                                                    .override(
+                                                                      font: GoogleFonts
+                                                                          .inter(
+                                                                        fontWeight:
+                                                                            FontWeight.w600,
+                                                                        fontStyle: FlutterFlowTheme.of(context)
+                                                                            .bodyMedium
+                                                                            .fontStyle,
+                                                                      ),
+                                                                      fontSize:
+                                                                          16.0,
+                                                                      letterSpacing:
+                                                                          0.0,
+                                                                      fontWeight:
+                                                                          FontWeight
+                                                                              .w600,
+                                                                      fontStyle: FlutterFlowTheme.of(
+                                                                              context)
+                                                                          .bodyMedium
+                                                                          .fontStyle,
+                                                                    ),
+                                                              ),
+                                                            ),
+                                                            fixedWidth: 80.0,
+                                                          ),
                                                           DataColumn2(
                                                             label:
                                                                 DefaultTextStyle
@@ -1184,6 +1420,12 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                                     .secondaryBackground,
                                                           ),
                                                           cells: [
+                                                            Center(
+                                                              child: _fotoUsuario(
+                                                                usersItem
+                                                                    .fotoPerfilUrl,
+                                                              ),
+                                                            ),
                                                             TextoTablaCompleto(
                                                               '${dateTimeFormat("d/M/y", usersItem.fechaRegistro)} - ${dateTimeFormat("Hm", usersItem.fechaRegistro)}',
                                                               style: FlutterFlowTheme
@@ -1319,8 +1561,8 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                             TextoTablaCompleto(
                                                               valueOrDefault<
                                                                   String>(
-                                                                usersItem
-                                                                    .tipoDocumento,
+                                                                normalizarTipoDocumento(
+                                                                    usersItem.tipoDocumento),
                                                                 'Sin documento',
                                                               ),
                                                               style: FlutterFlowTheme
@@ -1459,76 +1701,37 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                                 ),
                                                               ),
                                                             ),
-                                                            FutureBuilder<
-                                                                List<
-                                                                    UsuariosRow>>(
-                                                              future: UsuariosTable()
-                                                                  .querySingleRow(
-                                                                queryFn: (q) =>
-                                                                    q.eqOrNull(
-                                                                  'id',
-                                                                  usersItem.id,
-                                                                ),
-                                                              ),
-                                                              builder: (context,
-                                                                  snapshot) {
-                                                                // Customize what your widget looks like when it's loading.
-                                                                if (!snapshot
-                                                                    .hasData) {
-                                                                  return const AdminSkeletonBlock(
-                                                                    width: 72,
-                                                                    height: 16,
-                                                                  );
-                                                                }
-                                                                List<UsuariosRow>
-                                                                    textUsuariosRowList =
-                                                                    snapshot
-                                                                        .data!;
-
-                                                                final textUsuariosRow =
-                                                                    textUsuariosRowList
-                                                                            .isNotEmpty
-                                                                        ? textUsuariosRowList
-                                                                            .first
-                                                                        : null;
-
-                                                                return TextoTablaCompleto(
-                                                                  valueOrDefault<
-                                                                      String>(
-                                                                    textUsuariosRow?.usuarioExterno !=
-                                                                            true
-                                                                        ? 'Aplicativo'
-                                                                        : 'Externo',
-                                                                    'Aplicativo',
+                                                            TextoTablaCompleto(
+                                                              usersItem.usuarioExterno ==
+                                                                      true
+                                                                  ? 'Externo'
+                                                                  : 'Aplicativo',
+                                                              style: FlutterFlowTheme.of(
+                                                                      context)
+                                                                  .bodyMedium
+                                                                  .override(
+                                                                    font: GoogleFonts
+                                                                        .inter(
+                                                                      fontWeight: FlutterFlowTheme.of(context)
+                                                                          .bodyMedium
+                                                                          .fontWeight,
+                                                                      fontStyle: FlutterFlowTheme.of(context)
+                                                                          .bodyMedium
+                                                                          .fontStyle,
+                                                                    ),
+                                                                    letterSpacing:
+                                                                        0.0,
+                                                                    fontWeight: FlutterFlowTheme.of(context)
+                                                                        .bodyMedium
+                                                                        .fontWeight,
+                                                                    fontStyle: FlutterFlowTheme.of(context)
+                                                                        .bodyMedium
+                                                                        .fontStyle,
                                                                   ),
-                                                                  style: FlutterFlowTheme.of(
-                                                                          context)
-                                                                      .bodyMedium
-                                                                      .override(
-                                                                        font: GoogleFonts
-                                                                            .inter(
-                                                                          fontWeight: FlutterFlowTheme.of(context)
-                                                                              .bodyMedium
-                                                                              .fontWeight,
-                                                                          fontStyle: FlutterFlowTheme.of(context)
-                                                                              .bodyMedium
-                                                                              .fontStyle,
-                                                                        ),
-                                                                        letterSpacing:
-                                                                            0.0,
-                                                                        fontWeight: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontWeight,
-                                                                        fontStyle: FlutterFlowTheme.of(context)
-                                                                            .bodyMedium
-                                                                            .fontStyle,
-                                                                      ),
-                                                                );
-                                                              },
                                                             ),
                                                             // El perfil se actualiza mediante la Edge Function;
                                                             // la tabla nunca modifica datos de Auth directamente.
-                                                            Tooltip(
+                                                            TooltipSinBloquearScroll(
                                                               message: 'Editar perfil',
                                                               child: FlutterFlowIconButton(
                                                                 borderRadius: 10.0,
@@ -1556,7 +1759,7 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                         height:
                                                             double.infinity,
                                                         headingRowHeight: 56.0,
-                                                        dataRowHeight: 48.0,
+                                                        dataRowHeight: 68.0,
                                                         columnSpacing: 20.0,
                                                         headingRowColor:
                                                             Color(0xFFFBFAF9),

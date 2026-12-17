@@ -336,8 +336,13 @@ void main() {
       expect(find.text('Mano de obra'), findsOneWidget);
       expect(find.text('Manual'), findsOneWidget);
       expect(find.textContaining(r'$10.000'), findsOneWidget);
-      expect(find.byTooltip('Editar ítem'), findsOneWidget);
-      expect(find.byTooltip('Eliminar ítem'), findsOneWidget);
+      for (final mensaje in ['Editar ítem', 'Eliminar ítem']) {
+        expect(
+          find.byWidgetPredicate((widget) =>
+              widget is Semantics && widget.properties.tooltip == mensaje),
+          findsOneWidget,
+        );
+      }
       // La edición mantiene los valores y actualiza el mismo renglón.
       final editar = find.byIcon(Icons.edit_outlined).last;
       await tester.ensureVisible(editar);

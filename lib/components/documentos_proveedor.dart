@@ -24,11 +24,14 @@ import '/flutter_flow/flutter_flow_theme.dart';
 /// Firma la ruta si es privada; si ya es una URL pública, la devuelve tal cual.
 /// Devuelve null cuando no se puede acceder, para que quien llame lo trate
 /// como documento ausente en vez de romper.
-Future<String?> resolverUrlDocumento(String? valor) async {
+Future<String?> resolverUrlDocumento(
+  String? valor, {
+  String bucketPrivado = kBucketDocumentosPrivados,
+}) async {
   if (valor == null || valor.isEmpty) return null;
   if (!isPrivateStoragePath(valor)) return valor;
   try {
-    return await signedUrlForPrivatePath(valor);
+    return await signedUrlForPrivatePath(valor, bucketName: bucketPrivado);
   } catch (_) {
     // Sin permiso o ruta inexistente: se trata como documento ausente.
     return null;

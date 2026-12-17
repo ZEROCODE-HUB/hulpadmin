@@ -3,6 +3,7 @@ import '/components/modal_con_encabezado_fijo.dart';
 import '/components/documentos_proveedor.dart';
 import '/backend/supabase/supabase.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
+import '/flutter_flow/tipo_documento.dart';
 import '/flutter_flow/flutter_flow_util.dart';
 import '/web/menu/menu_widget.dart';
 import '/web/shared/admin_page_spacing.dart';
@@ -541,7 +542,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
 
   /// REQ-007: pop-up para editar "Datos básicos" (usuarios).
   void _editDatosBasicosDialog(BuildContext context, UsuariosRow? usuario) {
-    final tipoCtrl = TextEditingController(text: usuario?.tipoDocumento ?? '');
+    final tipoCtrl = TextEditingController(text: normalizarTipoDocumento(usuario?.tipoDocumento) ?? '');
     final numCtrl = TextEditingController(text: usuario?.numeroDocumento ?? '');
     final dirCtrl = TextEditingController(text: usuario?.direccion ?? '');
     final paisCtrl = TextEditingController(text: usuario?.pais ?? '');
@@ -562,7 +563,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
       onSave: () async {
         await UsuariosTable().update(
           data: {
-            'tipo_documento': tipoCtrl.text.trim(),
+            'tipo_documento': normalizarTipoDocumento(tipoCtrl.text),
             'numero_documento': numCtrl.text.trim(),
             'direccion': dirCtrl.text.trim(),
             'pais': paisCtrl.text.trim(),
@@ -3071,7 +3072,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
         children: [
           _sectionTitle(context, Icons.person_outline, 'Datos básicos',
               onEdit: () => _editDatosBasicosDialog(context, usuario)),
-          _infoText(context, 'Tipo de documento', usuario?.tipoDocumento),
+          _infoText(context, 'Tipo de documento', normalizarTipoDocumento(usuario?.tipoDocumento)),
           const SizedBox(height: 14),
           _infoText(context, 'Número de documento', usuario?.numeroDocumento),
           const SizedBox(height: 14),

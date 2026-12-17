@@ -14,6 +14,8 @@ import '/flutter_flow/flutter_flow_theme.dart';
 import 'flutter_flow/flutter_flow_util.dart';
 import 'flutter_flow/nav/nav.dart';
 import 'index.dart';
+import 'web/shared/browser_overscroll_stub.dart'
+    if (dart.library.js_interop) 'web/shared/browser_overscroll_web.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -77,6 +79,8 @@ class _MyAppState extends State<MyApp> {
 
     _appStateNotifier = AppStateNotifier.instance;
     _router = createRouter(_appStateNotifier);
+    _router.routerDelegate.addListener(_updateBrowserOverscroll);
+    _updateBrowserOverscroll();
     userStream = hulpAdminSupabaseUserStream()
       ..listen((user) {
         _appStateNotifier.update(user);
@@ -86,6 +90,21 @@ class _MyAppState extends State<MyApp> {
       Duration(milliseconds: 1000),
       () => _appStateNotifier.stopShowingSplashImage(),
     );
+  }
+
+  void _updateBrowserOverscroll() {
+    final configuration = _router.routerDelegate.currentConfiguration;
+    setHorizontalBrowserOverscrollBlocked(
+      configuration.matches.isNotEmpty &&
+          configuration.last.matchedLocation == SolicitudesWidget.routePath,
+    );
+  }
+
+  @override
+  void dispose() {
+    _router.routerDelegate.removeListener(_updateBrowserOverscroll);
+    setHorizontalBrowserOverscrollBlocked(false);
+    super.dispose();
   }
 
   void setThemeMode(ThemeMode mode) => safeSetState(() {

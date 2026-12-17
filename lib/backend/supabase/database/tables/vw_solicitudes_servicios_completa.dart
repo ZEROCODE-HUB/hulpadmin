@@ -68,6 +68,8 @@ class VwSolicitudesServiciosCompletaRow extends SupabaseDataRow {
   String? get estadoPago => getField<String>('estado_pago');
   set estadoPago(String? value) => setField<String>('estado_pago', value);
 
+  bool? get pagoQrRegistrado => getField<bool>('pago_qr_registrado');
+
   DateTime? get solicitudCreadaEn => getField<DateTime>('solicitud_creada_en');
   set solicitudCreadaEn(DateTime? value) =>
       setField<DateTime>('solicitud_creada_en', value);
@@ -95,6 +97,11 @@ class VwSolicitudesServiciosCompletaRow extends SupabaseDataRow {
 
   String? get clienteCorreo => getField<String>('cliente_correo');
   set clienteCorreo(String? value) => setField<String>('cliente_correo', value);
+
+  bool? get whatsappConfirmado => getField<bool>('whatsapp_confirmado');
+  String? get solicitudOrigen => getField<String>('solicitud_origen');
+  String? get solicitudFormaPago => getField<String>('solicitud_forma_pago');
+  DateTime? get facturadoEn => getField<DateTime>('facturado_en');
 
   String? get clienteDireccion => getField<String>('cliente_direccion');
   set clienteDireccion(String? value) =>

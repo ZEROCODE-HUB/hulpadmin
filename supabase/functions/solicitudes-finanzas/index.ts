@@ -21,6 +21,12 @@ const queryPrefer = (headers: Record<string, unknown> | undefined) =>
 const esUuid = (value: unknown): value is string =>
   typeof value === 'string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value);
 const estadosExcepcion = ['cancelada', 'canceladas', 'reagendada', 'reagendadas'];
+const pasosAgenda = ['aceptar', 'en_camino', 'empece', 'termine'];
+const esFechaAgenda = (value: unknown): value is string => {
+  if (typeof value !== 'string' || !/^(?!0000)\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const fecha = new Date(value);
+  return Number.isFinite(fecha.getTime()) && fecha.toISOString().slice(0, 10) === value;
+};
 
 export async function manejarSolicitud(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -44,12 +50,115 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
       if (error) throw error;
       return data;
     };
+    if (body.accion === 'exportar_solicitudes_admin') {
+      if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
+      if (!Array.isArray(body.ids) || body.ids.length === 0 ||
+          body.ids.length > 100 || !body.ids.every(esUuid)) {
+        return reply({ message: 'Identificadores inválidos.' }, 400);
+      }
+      const ids = [...new Set<string>(body.ids)];
+      const { data: filas, error } = await admin.from('vw_solicitudes_servicios_completa')
+        .select('solicitud_id,fecha,hora,estado_pago,solicitud_ciudad,cliente_nombre_completo,ubicacion,solicitud_descripcion,servicio_nombre,categoria_nombre,informacion_adicional,notas_cliente,profesional_id,proveedor_nombre_completo,proveedor_telefono,precio_solicitud,precio_base,precio_adicionales,wompi_valor,ajuste_iva_valor,materiales_total,total_cliente,precio_total,estado_solicitud,pago_proveedor,adelanto_proveedor,saldo_transferir,comision_hulp_iva,comision_neta_hulp,iva_valor,finanzas_version,publicacion_id,perfil_enviado_en')
+        .in('solicitud_id', ids)
+        .order('subcategoria_id').order('categoria_id');
+      if (error) throw error;
+      const porId = new Map<string, (typeof filas)[number]>();
+      for (const fila of filas) {
+        if (!porId.has(fila.solicitud_id)) porId.set(fila.solicitud_id, fila);
+      }
+      if (porId.size !== ids.length) {
+        return reply({ message: 'La selección cambió. Actualiza la página.' }, 409);
+      }
+      const proveedores = [...new Set([...porId.values()].map(f => f.profesional_id).filter(esUuid))];
+      const documentos = new Map<string, string | null>();
+      if (proveedores.length > 0) {
+        const consulta = await admin.from('usuarios').select('id,numero_documento')
+          .in('id', proveedores);
+        if (consulta.error) throw consulta.error;
+        for (const proveedor of consulta.data) {
+          documentos.set(proveedor.id, proveedor.numero_documento);
+        }
+      }
+      return reply(ids.map(id => {
+        const fila = porId.get(id)!;
+        return { ...fila, proveedor_documento: fila.profesional_id == null
+          ? null : documentos.get(fila.profesional_id) ?? null };
+      }));
+    }
+    if (['agenda_dia_admin', 'agenda_aceptaciones_admin', 'agenda_ciclos_admin',
+      'agenda_corregir_hora_admin'].includes(body.accion)) {
+      if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
+      if (body.accion === 'agenda_dia_admin') {
+        const { fecha, ciudad_id, profesional_id, marcador, cursor } = body;
+        if (!esFechaAgenda(fecha) || (ciudad_id != null && !esUuid(ciudad_id)) ||
+            (profesional_id != null && !esUuid(profesional_id)) ||
+            (marcador != null && !['revision', 'cambio', 'sin_marcador'].includes(marcador)) ||
+            (cursor != null && (!esUuid(cursor.id) || !Number.isInteger(cursor.ticket) ||
+              cursor.ticket < -2147483648 || cursor.ticket > 2147483647 ||
+              typeof cursor.hora !== 'string' ||
+              !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,6})?$/.test(cursor.hora)))) {
+          return reply({ message: 'Fecha, filtros o cursor inválidos.' }, 400);
+        }
+        return reply(await rpc('solicitud_agenda_dia_v1', {
+          p_fecha: fecha, p_ciudad: ciudad_id ?? null, p_proveedor: profesional_id ?? null,
+          p_marcador: marcador ?? null, p_cursor_hora: cursor?.hora ?? null,
+          p_cursor_ticket: cursor?.ticket ?? null, p_cursor_id: cursor?.id ?? null,
+        }));
+      }
+      if (body.accion === 'agenda_aceptaciones_admin') {
+        if (!Array.isArray(body.ids) || body.ids.length > 500 || !body.ids.every(esUuid)) {
+          return reply({ message: 'Identificadores inválidos.' }, 400);
+        }
+        return reply(await rpc('solicitud_agenda_aceptaciones_v1', { p_ids: body.ids }));
+      }
+      if (!esUuid(body.id)) return reply({ message: 'Identificador inválido.' }, 400);
+      if (body.accion === 'agenda_ciclos_admin') {
+        return reply(await rpc('solicitud_agenda_ciclos_v1', { p_id: body.id }));
+      }
+      const { ciclo, paso, hora, motivo, operacion_id, version } = body;
+      const motivoNormalizado = typeof motivo === 'string' ? motivo.trim() : null;
+      if (typeof ciclo !== 'string' || !/^[a-f\d]{32}$/.test(ciclo) || !pasosAgenda.includes(paso) ||
+          typeof hora !== 'string' || !esFechaAgenda(hora.slice(0, 10)) ||
+          !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z$/.test(hora) ||
+          !Number.isFinite(Date.parse(hora)) || !esUuid(operacion_id) ||
+          (version != null && !(esUuid(version) || (typeof version === 'string' && /^[a-f\d]{32}$/.test(version))))) {
+        return reply({ message: 'Revisa el paso, la fecha y la hora.' }, 400);
+      }
+      if ((motivo != null && motivoNormalizado === null) ||
+          (motivoNormalizado?.length ?? 0) > 500) {
+        return reply({ message: 'El motivo debe ser texto de hasta 500 caracteres.' }, 400);
+      }
+      try {
+        return reply(await rpc('solicitud_agenda_corregir_hora_v1', {
+          p_actor: actor, p_id: body.id, p_ciclo: ciclo, p_paso: paso, p_hora: hora,
+          p_motivo: motivoNormalizado || null, p_operacion: operacion_id, p_version: version ?? null,
+        }));
+      } catch (error) {
+        if ((error as { code?: string }).code === 'PT403') {
+          return reply({ message: 'Sin permiso' }, 403);
+        }
+        throw error;
+      }
+    }
+    if (body.accion === 'perfil_proveedor_cliente') {
+      if (profile.rol !== 'usuario') return reply({ message: 'Sin permiso' }, 403);
+      if (!esUuid(body.id) || !esUuid(body.profesional_id)) {
+        return reply({ message: 'Identificadores de solicitud inválidos' }, 400);
+      }
+      return reply(await rpc('solicitud_perfil_cliente_v1', {
+        p_cliente: actor,
+        p_solicitud: body.id,
+        p_profesional: body.profesional_id,
+      }));
+    }
     if (!isAdmin && esUuid(body.id) &&
         ['leer', 'desglose_app', 'cotizar_cobro', 'historial_estado'].includes(body.accion)) {
       const { data: solicitud, error } = await admin.from('solicitudes_servicio')
-        .select('tipo_asignacion').eq('id', body.id).maybeSingle();
+        .select('usuario_id,tipo_asignacion').eq('id', body.id).maybeSingle();
       if (error) throw error;
-      if (solicitud?.tipo_asignacion === 'sin_asignar') {
+      const lecturaCliente = profile.rol === 'usuario' && body.accion !== 'cotizar_cobro';
+      if ((lecturaCliente && solicitud?.usuario_id !== actor) ||
+          (solicitud?.tipo_asignacion === 'sin_asignar' && !lecturaCliente)) {
         return reply({ message: 'Solicitud no encontrada' }, 404);
       }
     }
@@ -91,6 +200,55 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
         ? await rpc('solicitud_perfil_enviado_sprint4', args)
         : await rpc('solicitud_asignar_sprint4', { ...args, p_tipo: body.tipo }));
     }
+    if (body.accion === 'confirmar_whatsapp') {
+      if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
+      if (!esUuid(body.id)) return reply({ message: 'Identificador inválido' }, 400);
+      await rpc('solicitud_confirmar_whatsapp_v1', { p_actor: actor, p_id: body.id });
+      return reply({ confirmado: true });
+    }
+    if (['leer_perfil_fe', 'guardar_perfil_fe', 'facturar', 'leer_fe_solicitud', 'guardar_copia_fe'].includes(body.accion)) {
+      if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
+      if (!esUuid(body.id)) return reply({ message: 'Identificador inválido' }, 400);
+      if (body.accion === 'facturar') {
+        const fecha = await rpc('solicitud_facturar_v1', { p_actor: actor, p_id: body.id });
+        return reply({ facturado_en: fecha });
+      }
+      if (body.accion === 'guardar_perfil_fe') {
+        if (!Number.isSafeInteger(body.revision) || body.revision < 0 || body.revision >= 2147483647) {
+          return reply({ message: 'Revisión inválida' }, 400);
+        }
+        return reply(await rpc('cliente_guardar_facturacion_v1', {
+          p_actor: actor, p_cliente: body.id, p_datos: body.datos, p_revision: body.revision,
+        }));
+      }
+      if (body.accion === 'guardar_copia_fe') {
+        await rpc('solicitud_guardar_copia_fe_v1', { p_actor: actor, p_id: body.id });
+        return reply({ guardado: true });
+      }
+      if (body.accion === 'leer_fe_solicitud') {
+        return reply(await rpc('solicitud_leer_datos_fe_v1', { p_actor: actor, p_id: body.id }));
+      }
+      const { data, error } = await admin.from('cliente_datos_facturacion')
+        .select('requiere_fe,revision,tipo_persona,nombre_razon_social,tipo_documento,numero_documento,digito_verificacion,correo_fe,direccion_facturacion,ciudad_facturacion')
+        .eq('cliente_id', body.id).maybeSingle();
+      if (error) throw error;
+      return reply(data ?? { requiere_fe: false, revision: 0 });
+    }
+    if (body.accion === 'marcador_operativo') {
+      if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
+      if (!esUuid(body.id) || !esUuid(body.operacion_id) ||
+          !['revision', 'cambio'].includes(body.marcador) ||
+          typeof body.activo !== 'boolean' ||
+          !Number.isSafeInteger(body.version) || body.version < 0 ||
+          (body.motivo != null && typeof body.motivo !== 'string')) {
+        return reply({ message: 'Datos de marcador inválidos' }, 400);
+      }
+      return reply(await rpc('solicitud_guardar_marcador_admin_v1', {
+        p_actor: actor, p_id: body.id, p_marcador: body.marcador,
+        p_activo: body.activo, p_motivo: body.motivo ?? null,
+        p_version: body.version, p_idempotencia: body.operacion_id,
+      }));
+    }
     if (body.accion === 'historial_admin') {
       if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
       if (!esUuid(body.id)) return reply({ message: 'Identificador inválido' }, 400);
@@ -113,18 +271,44 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
           revision = data[data.length - 1].revision;
         }
       };
-      const [resultadoEventos, revisiones] = await Promise.all([
+      const leerMarcadores = async () => {
+        const eventos = [];
+        const pagina = 500;
+        let ultimoId: string | null = null;
+        while (true) {
+          let consulta = admin.from('solicitud_marcador_eventos')
+            .select('id,marcador,activo_nuevo,actor_id,ocurrido_en,origen,motivo')
+            .eq('solicitud_id', body.id);
+          if (ultimoId) consulta = consulta.gt('id', ultimoId);
+          const { data, error } = await consulta.order('id').limit(pagina);
+          if (error) throw error;
+          eventos.push(...data);
+          if (data.length < pagina) return eventos;
+          ultimoId = data[data.length - 1].id;
+        }
+      };
+      const [resultadoEventos, revisiones, resultadoWhatsApp, resultadoFactura, marcadores] = await Promise.all([
         admin.from('solicitud_estado_eventos')
           .select('id,accion,actor_id,ocurrido_en,detalles')
           .eq('solicitud_id', body.id).order('ocurrido_en'),
         leerRevisiones(),
+        admin.from('solicitud_confirmaciones_whatsapp')
+          .select('confirmado_en').eq('solicitud_id', body.id).maybeSingle(),
+        admin.from('solicitud_facturacion')
+          .select('facturado_en,facturado_por').eq('solicitud_id', body.id).maybeSingle(),
+        leerMarcadores(),
       ]);
       if (resultadoEventos.error) throw resultadoEventos.error;
+      if (resultadoWhatsApp.error) throw resultadoWhatsApp.error;
+      if (resultadoFactura.error) throw resultadoFactura.error;
+      const factura = resultadoFactura.data;
       const eventos = resultadoEventos.data;
       const autores = new Map<string, { nombre: string; rol: string }>();
       const ids = [...new Set([
         ...eventos.map((evento) => evento.actor_id),
+        ...marcadores.map((evento) => evento.actor_id),
         ...revisiones.map((revision) => revision.autor_id),
+        factura?.facturado_por,
       ].filter(esUuid))];
       for (let inicio = 0; inicio < ids.length; inicio += 100) {
         const { data, error } = await admin.from('usuarios')
@@ -140,9 +324,30 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
       // creado_en es timestamp sin zona con default now() en UTC en Hulp/test.
       return reply({
         creacion: solicitud.creado_en ? { fecha: `${solicitud.creado_en}Z`, tipo: solicitud.tipo } : null,
-        eventos: eventos.map(({ id, accion, actor_id, ocurrido_en, detalles }) => ({
-          id, accion, fecha: ocurrido_en, detalles, autor: actor_id ? autores.get(actor_id) ?? null : null,
-        })),
+        eventos: [
+          ...eventos.map(({ id, accion, actor_id, ocurrido_en, detalles }) => ({
+            id, accion, fecha: ocurrido_en, detalles, autor: actor_id ? autores.get(actor_id) ?? null : null,
+          })),
+          ...marcadores.map((evento) => ({
+            id: evento.id,
+            accion: `marcador_${evento.marcador}_${evento.activo_nuevo ? 'activado' : 'retirado'}`,
+            fecha: evento.ocurrido_en,
+            detalles: { motivo: evento.motivo, origen: evento.origen },
+            autor: evento.actor_id ? autores.get(evento.actor_id) ?? null : null,
+          })),
+          ...(resultadoWhatsApp.data ? [{
+            id: `whatsapp:${body.id}`,
+            accion: 'confirmar_whatsapp',
+            fecha: resultadoWhatsApp.data.confirmado_en,
+            autor: { rol: 'administrador' },
+          }] : []),
+          ...(factura ? [{
+            id: `factura:${body.id}`,
+            accion: 'facturar',
+            fecha: factura.facturado_en,
+            autor: autores.get(factura.facturado_por) ?? { rol: 'administrador' },
+          }] : []),
+        ],
         revisiones: revisiones.map(({ revision, entradas, resultados, autor_id, motivo, creado_en }) => ({
           revision, entradas, resultados, motivo, fecha: creado_en,
           autor: autor_id ? autores.get(autor_id) ?? null : null,
@@ -166,9 +371,19 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
       if (body.profesional_id != null && !esUuid(body.profesional_id)) {
         return reply({ message: 'Identificador de proveedor inválido' }, 400);
       }
-      return reply(await rpc('solicitud_finalizar_admin_v1', {
+      const cierre = {
         p_actor: actor, p_id: body.id, p_profesional_id: body.profesional_id ?? null,
-      }));
+      };
+      if (body.cambiar_pago_app === true) {
+        if (!Number.isSafeInteger(body.revision) || body.revision < 0 ||
+            !Number.isSafeInteger(body.monto_centavos) || body.monto_centavos <= 0) {
+          return reply({ message: 'Confirma el importe antes de cambiar la forma de pago' }, 400);
+        }
+        return reply(await rpc('solicitud_finalizar_cambio_pago_admin_v1', {
+          ...cierre, p_revision: body.revision, p_centavos: body.monto_centavos,
+        }));
+      }
+      return reply(await rpc('solicitud_finalizar_admin_v1', cierre));
     }
     if (body.accion === 'metricas') {
       if (!isAdmin || !/^\d{4}-\d{2}-\d{2}T/.test(body.inicio ?? '') || !/^\d{4}-\d{2}-\d{2}T/.test(body.fin ?? '')) {
@@ -177,6 +392,58 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
       const { data, error } = await admin.rpc('solicitud_metricas_periodo_v1', { p_inicio: body.inicio, p_fin: body.fin });
       if (error) throw error;
       return reply(data);
+    }
+    if (body.accion === 'resumen_finalizacion_admin') {
+      if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
+      if (!esUuid(body.id)) return reply({ message: 'Identificador inválido' }, 400);
+      const { data: solicitud, error } = await admin.from('solicitudes_servicio')
+        .select('usuario_id,tipo,forma_pago,estado_pago,finanzas_version,total_cliente,precio')
+        .eq('id', body.id).maybeSingle();
+      if (error) throw error;
+      if (!solicitud) return reply({ message: 'Solicitud no encontrada' }, 404);
+      const resumen = {
+        forma_pago: solicitud.forma_pago,
+        pagado: solicitud.estado_pago === 'pagado',
+        monto: solicitud.total_cliente ?? solicitud.precio,
+      };
+      const directoPendiente = solicitud.tipo === 'app' && solicitud.forma_pago === 'directo' &&
+        solicitud.estado_pago === 'pendiente' && solicitud.finanzas_version === 1;
+      if (resumen.pagado || (resumen.forma_pago !== 'app' && !directoPendiente)) return reply(resumen);
+
+      const [cotizacion, fuente] = await Promise.all([
+        rpc('solicitud_cobro_cotizar_v1', {
+          p_actor: actor, p_id: body.id, p_recibo: null, p_tarjeta: true,
+        }),
+        rpc('solicitud_metodo_predeterminado_v1', { p_cliente: solicitud.usuario_id }),
+      ]);
+      const pagado = cotizacion.pagado === true;
+      let metodoPago = fuente ? 'disponible' : 'sin_registrar';
+      if (!fuente && !pagado) {
+        const [tarjetas, metodos] = await Promise.all([
+          admin.from('tarjetas_guardadas').select('id').eq('usuario_id', solicitud.usuario_id)
+            .eq('activa', true).limit(1),
+          admin.from('metodos_pago').select('id').eq('usuario_id', solicitud.usuario_id)
+            .gt('payment_source_id', 0).ilikeAnyOf('estado', ['activo', 'active', 'approved', 'available']).limit(1),
+        ]);
+        if (tarjetas.error) throw tarjetas.error;
+        if (metodos.error) throw metodos.error;
+        if (tarjetas.data.length || metodos.data.length) metodoPago = 'sin_predeterminado';
+      }
+      let cambioAApp = false;
+      if (directoPendiente && fuente && !pagado && Number(cotizacion.monto) >= 1500) {
+        const { data: intentos, error } = await admin.from('intentos_cobro').select('id')
+          .eq('solicitud_id', body.id).eq('resultado', 'pendiente').limit(1);
+        if (error) throw error;
+        cambioAApp = intentos.length === 0;
+      }
+      return reply({
+        ...resumen,
+        pagado,
+        monto: pagado || (directoPendiente && !cambioAApp) ? resumen.monto : cotizacion.monto,
+        revision: cotizacion.revision ?? null,
+        metodo_pago: metodoPago,
+        ...(cambioAApp ? { cambio_a_app: true } : {}),
+      });
     }
     if (body.accion === 'cotizar_cobro') {
       const { data: s, error } = await admin.from('solicitudes_servicio')
@@ -201,6 +468,16 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
     if (body.accion === 'pago_qr') {
       if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
       return reply(await rpc('solicitud_pago_qr_v1', { p_actor: actor, p_id: body.id }));
+    }
+    if (body.accion === 'anular_pago_qr') {
+      if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
+      const motivo = typeof body.motivo === 'string' ? body.motivo.trim() : '';
+      if (!esUuid(body.id) || (motivo !== '' && (motivo.length < 3 || motivo.length > 500))) {
+        return reply({ message: 'Solicitud o motivo de corrección inválido.' }, 400);
+      }
+      return reply(await rpc('solicitud_pago_qr_anular_v1', {
+        p_actor: actor, p_id: body.id, p_motivo: motivo || null,
+      }));
     }
     if (body.accion === 'preview') {
       if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
@@ -273,7 +550,7 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
       }
       const entradas = input._finanzas ?? {
         ...pick(input, financial),
-        adelanto_proveedor: 0, aplica_wompi: false, aplica_ajuste_iva: false, requiere_fe: false,
+        adelanto_proveedor: 0, aplica_wompi: false, aplica_ajuste_iva: false,
       };
       const created = await rpc('solicitud_crear_sprint4', {
         p_actor: actor, p_datos: datos, p_finanzas: entradas, p_items: input._items ?? [],
@@ -287,7 +564,7 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
     }
     const params = new URLSearchParams(body.query ?? '');
     if (!isAdmin && [...params].some(([k, v]) => k !== 'select' &&
-      /\b(informacion_adicional|notas_cliente|comision_neta_hulp|comision_base|iva_valor)\b/.test(k + ' ' + v))) {
+      /\b(informacion_adicional|notas_cliente|comision_neta_hulp|comision_base|iva_valor|whatsapp_confirmado|facturado_en)\b/.test(k + ' ' + v))) {
       return reply({ message: 'Filtro privado no permitido' }, 403);
     }
     // Never accept SQL expressions/embedded joins as an elevated select.
@@ -333,6 +610,7 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
         params.set('and', `(${rule}${prior ? ',' + prior.slice(1, -1) : ''})`);
       }
       if (!params.has('id')) return reply({ message: 'Identificador requerido' }, 400);
+      if ('requiere_fe' in input) return reply({ message: 'Guardar FE desde el editor de solicitudes' }, 409);
       const { data: target } = await admin.from('solicitudes_servicio').select('finanzas_version,estado_pago').eq('id', (params.get('id') ?? '').replace(/^eq\./, '')).single();
       if (target?.finanzas_version === 1) {
         if (input.estado_pago && input.estado_pago !== target.estado_pago) return reply({ message: 'Confirmar el pago desde el backend' }, 409);
@@ -352,8 +630,8 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
             ? 'solicitudes_talento_v1'
             : 'solicitudes_talento_completa_v1';
         } else {
-          const prior = params.get('and');
-          params.set('and', `(usuario_id.eq.${actor},tipo_asignacion.neq.sin_asignar${prior ? ',' + prior.slice(1, -1) : ''})`);
+          params.append('usuario_id', `eq.${actor}`);
+          if (profile.rol !== 'usuario') params.append('tipo_asignacion', 'neq.sin_asignar');
         }
         if (select !== '*') {
           for (const k of ['finanzas_version', 'pago_proveedor', 'saldo_transferir', 'total_cliente']) {
@@ -381,6 +659,8 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
     if (response.ok && rows && !isAdmin) {
       const clean = (row: Record<string, unknown>) => {
         delete row.informacion_adicional;
+        delete row.whatsapp_confirmado;
+        delete row.facturado_en;
         if (profile.rol === 'proveedor') {
           delete row.notas_cliente;
           if (row.finanzas_version === 1) {

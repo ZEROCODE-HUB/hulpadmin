@@ -24,6 +24,21 @@ class DireccionCliente {
 }
 
 class DireccionesClienteRepository {
+  Future<List<UsuariosRow>> buscarClientes(String texto,
+      {UsuariosRow? desde}) async {
+    final rows = await SupaFlow.client.rpc<List<dynamic>>(
+      'buscar_clientes_solicitud_admin_v1',
+      params: {
+        'p_texto': texto,
+        if (desde != null) ...{
+          'p_cursor_fecha': desde.data['fecha_registro'],
+          'p_cursor_id': desde.id,
+        },
+      },
+    );
+    return rows.map((row) => UsuariosRow(row as Map<String, dynamic>)).toList();
+  }
+
   Future<List<DireccionCliente>> cargarClientes(List<String> usuarioIds) async {
     if (usuarioIds.isEmpty) return [];
     final rows = await SupaFlow.client

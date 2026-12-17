@@ -467,7 +467,7 @@ class _DashboardWidgetState extends State<DashboardWidget> {
                                                                   valueOrDefault<
                                                                       String>(
                                                                     containerVwDashboardMetricasRow
-                                                                        ?.serviciosActivos
+                                                                        ?.serviciosAceptados
                                                                         ?.toString(),
                                                                     '0',
                                                                   ),
@@ -3334,7 +3334,7 @@ class _DashboardWidgetState extends State<DashboardWidget> {
                                                                           child:
                                                                               Text(
                                                                             valueOrDefault<String>(
-                                                                              solicitudesItem.categoriaNombre,
+                                                                              solicitudesItem.servicioNombre,
                                                                               '-',
                                                                             ),
                                                                             maxLines: null,

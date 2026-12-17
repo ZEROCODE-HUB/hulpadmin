@@ -536,6 +536,18 @@ class _SoporteWidgetState extends State<SoporteWidget> {
                                                   containerfiltroSoporteRowList =
                                                   snapshot.data!;
 
+                                              final solicitudesDatos = (_model.textController.text.isNotEmpty
+                                                      ? containerfiltroSoporteRowList
+                                                      : containerSoporteRowList)
+                                                  .where((solicitud) =>
+                                                      (_model.dropDownValue1 == null ||
+                                                          _model.dropDownValue1!.isEmpty ||
+                                                          solicitud.estado == _model.dropDownValue1) &&
+                                                      (_model.dropDownValue2 == null ||
+                                                          _model.dropDownValue2!.isEmpty ||
+                                                          solicitud.asunto == _model.dropDownValue2))
+                                                  .toList();
+
                                               return Container(
                                                 decoration: BoxDecoration(),
                                                 child: Padding(
@@ -880,7 +892,7 @@ class _SoporteWidgetState extends State<SoporteWidget> {
 ],
   counter: Text.rich(TextSpan(children: [
     const TextSpan(text: 'Número de solicitudes: '),
-    TextSpan(text: containerSoporteRowList.length.toString(),
+    TextSpan(text: solicitudesDatos.length.toString(),
       style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 20)),
   ]), style: FlutterFlowTheme.of(context).bodyMedium.override(
     font: GoogleFonts.inter(), fontSize: 16, letterSpacing: 0,
@@ -898,62 +910,6 @@ class _SoporteWidgetState extends State<SoporteWidget> {
                                                                       20.0),
                                                           child: Builder(
                                                             builder: (context) {
-                                                              final solicitudesDatos =
-                                                                  () {
-                                                                if ((_model.textController.text != null &&
-                                                                        _model.textController
-                                                                                .text !=
-                                                                            '') &&
-                                                                    (_model.dropDownValue1 !=
-                                                                            null &&
-                                                                        _model.dropDownValue1 !=
-                                                                            '') &&
-                                                                    (_model.dropDownValue2 !=
-                                                                            null &&
-                                                                        _model.dropDownValue2 !=
-                                                                            '')) {
-                                                                  return containerfiltroSoporteRowList
-                                                                      .where((e) =>
-                                                                          (_model.dropDownValue1 == e.estado) &&
-                                                                          (_model.dropDownValue2 ==
-                                                                              e.asunto))
-                                                                      .toList();
-                                                                } else if ((_model.dropDownValue1 !=
-                                                                            null &&
-                                                                        _model.dropDownValue1 !=
-                                                                            '') &&
-                                                                    (_model.dropDownValue2 !=
-                                                                            null &&
-                                                                        _model.dropDownValue2 !=
-                                                                            '')) {
-                                                                  return containerestadoSoporteRowList
-                                                                      .where((e) =>
-                                                                          _model
-                                                                              .dropDownValue1 ==
-                                                                          e.estado)
-                                                                      .toList();
-                                                                } else if (_model.dropDownValue1 !=
-                                                                        null &&
-                                                                    _model.dropDownValue1 !=
-                                                                        '') {
-                                                                  return containerasuntoSoporteRowList;
-                                                                } else if (_model.dropDownValue2 !=
-                                                                        null &&
-                                                                    _model.dropDownValue2 !=
-                                                                        '') {
-                                                                  return containerestadoSoporteRowList;
-                                                                } else if (_model
-                                                                            .textController
-                                                                            .text !=
-                                                                        null &&
-                                                                    _model.textController.text !=
-                                                                        '') {
-                                                                  return containerfiltroSoporteRowList;
-                                                                } else {
-                                                                  return containerSoporteRowList;
-                                                                }
-                                                              }()
-                                                                      .toList();
 
                                                               return ScrollbarTheme(data: ScrollbarTheme.of(context).copyWith(thumbVisibility: const WidgetStatePropertyAll(true)), child: FlutterFlowDataTable<
                                                                   SoporteRow>(
@@ -1239,7 +1195,7 @@ class _SoporteWidgetState extends State<SoporteWidget> {
                                                                     TextoTablaCompleto(
                                                                       valueOrDefault<
                                                                           String>(
-                                                                        solicitudesDatosItem.fechaHora == null ? 'Sin fecha' : '${dateTimeFormat("yMd", solicitudesDatosItem.fechaHora)} -  ${dateTimeFormat("jms", solicitudesDatosItem.fechaHora)}',
+                                                                        solicitudesDatosItem.fechaHora == null ? 'Sin fecha' : '${dateTimeFormat("d/M/y", solicitudesDatosItem.fechaHora)} -  ${dateTimeFormat("jms", solicitudesDatosItem.fechaHora)}',
                                                                         'sin fecha',
                                                                       ),
                                                                       style: FlutterFlowTheme.of(

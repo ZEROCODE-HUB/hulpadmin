@@ -1,23 +1,10 @@
 import '/backend/supabase/supabase.dart';
-import '/components/crear_subcategoria_widget.dart';
-import '/components/editar_subcategoria_widget.dart';
-import '/components/notificacion2_widget.dart';
-import '/components/notificacioneliminar_widget.dart';
-import '/flutter_flow/flutter_flow_data_table.dart';
-import '/flutter_flow/flutter_flow_drop_down.dart';
-import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
-import '/flutter_flow/flutter_flow_widgets.dart';
 import '/flutter_flow/form_field_controller.dart';
 import '/web/menu/menu_widget.dart';
-import 'dart:ui';
-import '/index.dart';
 import 'dart:async';
 import 'subcategoria_widget.dart' show SubcategoriaWidget;
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/material.dart';
-import 'package:google_fonts/google_fonts.dart';
-import 'package:provider/provider.dart';
 
 class SubcategoriaModel extends FlutterFlowModel<SubcategoriaWidget> {
   ///  State fields for stateful widgets in this page.
@@ -33,10 +20,6 @@ class SubcategoriaModel extends FlutterFlowModel<SubcategoriaWidget> {
   String? dropDownValue;
   FormFieldController<String>? dropDownValueController;
   Stream<List<VwResumenSubcategoriasRow>>? containerSupabaseStream;
-  // State field(s) for PaginatedDataTable widget.
-  final paginatedDataTableController =
-      FlutterFlowDataTableController<VwResumenSubcategoriasRow>();
-
   @override
   void initState(BuildContext context) {
     menuModel = createModel(context, () => MenuModel());
@@ -47,8 +30,6 @@ class SubcategoriaModel extends FlutterFlowModel<SubcategoriaWidget> {
     menuModel.dispose();
     textFieldFocusNode?.dispose();
     textController?.dispose();
-
-    paginatedDataTableController.dispose();
   }
 
   /// Additional helper methods.

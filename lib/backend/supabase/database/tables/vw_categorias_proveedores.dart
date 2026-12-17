@@ -30,4 +30,7 @@ class VwCategoriasProveedoresRow extends SupabaseDataRow {
   int? get proveedoresTotales => getField<int>('proveedores_totales');
   set proveedoresTotales(int? value) =>
       setField<int>('proveedores_totales', value);
+
+  String? get imagenUrl => getField<String>('imagen_url');
+  set imagenUrl(String? value) => setField<String>('imagen_url', value);
 }

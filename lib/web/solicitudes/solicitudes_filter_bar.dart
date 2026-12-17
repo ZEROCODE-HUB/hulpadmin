@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart';
+import '/backend/marcadores_solicitud.dart';
 import '/components/hulp_date_range_picker_widget.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
-import '/flutter_flow/flutter_flow_util.dart';
 import '/flutter_flow/custom_functions.dart' as functions;
 
 String _normKey(String? value) {
@@ -48,6 +49,19 @@ class SolicitudesFilterBar extends StatelessWidget {
     required this.onCiudadChanged,
     required this.onDateRangeSelected,
     required this.onDateReset,
+    required this.onLimpiarTodos,
+    this.mostrarMas = false,
+    this.onMostrarMas,
+    this.pago,
+    this.facturacion,
+    this.fe,
+    this.origen,
+    this.marcador,
+    this.onPagoChanged,
+    this.onFacturacionChanged,
+    this.onFeChanged,
+    this.onOrigenChanged,
+    this.onMarcadorChanged,
   });
 
   final List<String> estadoOptions;
@@ -64,6 +78,31 @@ class SolicitudesFilterBar extends StatelessWidget {
   final ValueChanged<String?> onCiudadChanged;
   final void Function(DateTime start, DateTime end) onDateRangeSelected;
   final VoidCallback onDateReset;
+  final VoidCallback onLimpiarTodos;
+  final bool mostrarMas;
+  final VoidCallback? onMostrarMas;
+  final String? pago;
+  final String? facturacion;
+  final String? fe;
+  final String? origen;
+  final String? marcador;
+  final ValueChanged<String?>? onPagoChanged;
+  final ValueChanged<String?>? onFacturacionChanged;
+  final ValueChanged<String?>? onFeChanged;
+  final ValueChanged<String?>? onOrigenChanged;
+  final ValueChanged<String?>? onMarcadorChanged;
+
+  static const _pagoLabels = {'pagado': 'Recibido', 'pendiente': 'Pendiente'};
+  static const _facturacionLabels = {
+    'facturada': 'Facturada',
+    'sin_facturar': 'Sin facturar',
+  };
+  static const _feLabels = {'si': 'Sí', 'no': 'No'};
+  static const _origenLabels = {
+    'app': 'App',
+    'externo': 'Externo',
+    'por_confirmar': 'Por confirmar',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -72,19 +111,6 @@ class SolicitudesFilterBar extends StatelessWidget {
           fontSize: 15.0,
           letterSpacing: 0.0,
         );
-    final countStyle = bodyStyle.copyWith(color: const Color(0xFF0B6244));
-    final counter = Text.rich(
-      TextSpan(children: [
-        const TextSpan(text: 'Número de solicitudes: '),
-        TextSpan(
-          text: resultCount.toString(),
-          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 20),
-        ),
-      ]),
-      style: countStyle,
-      maxLines: 1,
-      softWrap: false,
-    );
 
     Widget estado() => _buildDropdown(
           context,
@@ -132,57 +158,196 @@ class SolicitudesFilterBar extends StatelessWidget {
       ),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
       child: LayoutBuilder(builder: (context, size) {
-        if (size.maxWidth >= 720) {
-          return Row(children: [
-            Text(
-              'Filtrar:',
-              style: bodyStyle.copyWith(fontWeight: FontWeight.w600),
-            ),
-            const SizedBox(width: 10),
-            Expanded(flex: 19, child: estado()),
+        final columns =
+            size.maxWidth >= 1000 ? 4 : (size.maxWidth >= 600 ? 2 : 1);
+        final fieldWidth = (size.maxWidth - (columns - 1) * 16) / columns;
+        final extraColumns =
+            size.maxWidth >= 1000 && onMarcadorChanged != null ? 5 : columns;
+        final extraFieldWidth =
+            (size.maxWidth - (extraColumns - 1) * 16) / extraColumns;
+        Widget extra(String title, Map<String, String> options, String? value,
+                ValueChanged<String?>? onChanged, String allLabel) =>
+            SizedBox(
+              width: extraFieldWidth,
+              child: _buildDropdown(context,
+                  title: title,
+                  options: options.keys.toList(),
+                  optionLabels: options,
+                  selected: value,
+                  onChanged: onChanged ?? (_) {},
+                  bodyStyle: bodyStyle,
+                  allLabel: allLabel),
+            );
+        final toggle = OutlinedButton(
+          onPressed: onMostrarMas,
+          style: OutlinedButton.styleFrom(
+            foregroundColor: const Color(0xFF0B6244),
+            side: const BorderSide(color: Color(0xFF0B6244)),
+            minimumSize: const Size(150, 48),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            const Text('Más filtros'),
             const SizedBox(width: 8),
-            Expanded(flex: 21, child: servicio()),
-            const SizedBox(width: 8),
-            Expanded(flex: 19, child: ciudad()),
-            const SizedBox(width: 8),
-            Expanded(flex: 22, child: fecha()),
-            const SizedBox(width: 12),
-            counter,
-          ]);
-        }
-
-        final twoColumns = size.maxWidth >= 620;
-        final fieldWidth =
-            twoColumns ? (size.maxWidth - 12) / 2 : size.maxWidth;
+            Icon(mostrarMas
+                ? Icons.keyboard_arrow_up
+                : Icons.keyboard_arrow_down),
+          ]),
+        );
+        final mainFields = [estado(), servicio(), ciudad(), fecha()];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              runSpacing: 8,
-              children: [
-                Text(
-                  'Filtrar:',
-                  style: bodyStyle.copyWith(fontWeight: FontWeight.w600),
-                ),
-                counter,
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                SizedBox(width: fieldWidth, child: estado()),
-                SizedBox(width: fieldWidth, child: servicio()),
-                SizedBox(width: fieldWidth, child: ciudad()),
-                SizedBox(width: fieldWidth, child: fecha()),
-              ],
-            ),
+            if (size.maxWidth >= 1000)
+              Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                for (final control in mainFields) ...[
+                  Expanded(child: control),
+                  const SizedBox(width: 16),
+                ],
+                toggle,
+              ])
+            else ...[
+              Wrap(spacing: 16, runSpacing: 16, children: [
+                for (final control in mainFields)
+                  SizedBox(width: fieldWidth, child: control),
+              ]),
+              const SizedBox(height: 12),
+              Align(alignment: Alignment.centerRight, child: toggle),
+            ],
+            if (mostrarMas) ...[
+              const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 16),
+                  child: Divider(height: 1)),
+              Wrap(spacing: 16, runSpacing: 16, children: [
+                extra('Pago', _pagoLabels, pago, onPagoChanged, 'Todos'),
+                extra('Facturación', _facturacionLabels, facturacion,
+                    onFacturacionChanged, 'Todas'),
+                extra('FE', _feLabels, fe, onFeChanged, 'Todas'),
+                extra(
+                    'Origen', _origenLabels, origen, onOrigenChanged, 'Todos'),
+                if (onMarcadorChanged != null)
+                  extra('Marcador', opcionesFiltroMarcador, marcador,
+                      onMarcadorChanged, 'Todos'),
+              ]),
+            ],
+            _buildFiltrosActivos(bodyStyle),
           ],
         );
       }),
+    );
+  }
+
+  Widget _buildFiltrosActivos(TextStyle bodyStyle) {
+    final formato = DateFormat('dd/MM/yyyy');
+    final filtros = <(String, String?, VoidCallback?)>[
+      (
+        'Estado',
+        _estadoLabels(estadoOptions)[
+                _resolveMenuValue(dropDownValue1, estadoOptions)] ??
+            dropDownValue1,
+        () => onEstadoChanged(null),
+      ),
+      ('Servicio', dropDownValue2, () => onServicioChanged(null)),
+      ('Ciudad', dropDownValue3, () => onCiudadChanged(null)),
+      if (dateStart != null && dateEnd != null)
+        (
+          'Fecha',
+          '${formato.format(dateStart!)} – ${formato.format(dateEnd!)}',
+          onDateReset,
+        ),
+      (
+        'Pago',
+        _pagoLabels[pago],
+        onPagoChanged == null ? null : () => onPagoChanged!(null),
+      ),
+      (
+        'Facturación',
+        _facturacionLabels[facturacion],
+        onFacturacionChanged == null ? null : () => onFacturacionChanged!(null),
+      ),
+      (
+        'FE',
+        _feLabels[fe],
+        onFeChanged == null ? null : () => onFeChanged!(null),
+      ),
+      (
+        'Origen',
+        _origenLabels[origen],
+        onOrigenChanged == null ? null : () => onOrigenChanged!(null),
+      ),
+      if (onMarcadorChanged != null)
+        (
+          'Marcador',
+          opcionesFiltroMarcador[marcador],
+          () => onMarcadorChanged!(null),
+        ),
+    ].where((filtro) => filtro.$2?.trim().isNotEmpty ?? false).toList();
+    if (filtros.isEmpty) return const SizedBox.shrink();
+
+    const verde = Color(0xFF0B6244);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 12),
+          child: Divider(height: 1),
+        ),
+        LayoutBuilder(builder: (context, size) {
+          return Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            runSpacing: 8,
+            children: [
+              SizedBox(
+                width:
+                    size.maxWidth >= 600 ? size.maxWidth - 160 : size.maxWidth,
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    Text('Filtros activos:',
+                        style: bodyStyle.copyWith(
+                            fontSize: 13, fontWeight: FontWeight.w600)),
+                    for (final filtro in filtros)
+                      InputChip(
+                        label: Text(
+                          '${filtro.$1}: ${filtro.$2}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        labelStyle: bodyStyle.copyWith(fontSize: 13),
+                        backgroundColor: const Color(0xFFDFF2DF),
+                        side: BorderSide.none,
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8)),
+                        deleteIcon: const Icon(Icons.close, size: 16),
+                        deleteIconColor: verde,
+                        deleteButtonTooltipMessage:
+                            'Quitar filtro ${filtro.$1}',
+                        onDeleted: filtro.$3,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                  ],
+                ),
+              ),
+              TextButton.icon(
+                onPressed: onLimpiarTodos,
+                icon: const Icon(Icons.highlight_off, size: 20),
+                label: const Text('Limpiar todos'),
+                style: TextButton.styleFrom(
+                  foregroundColor: verde,
+                  textStyle: bodyStyle.copyWith(
+                      fontSize: 14, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          );
+        }),
+      ],
     );
   }
 
@@ -214,7 +379,10 @@ class SolicitudesFilterBar extends StatelessWidget {
         decoration: BoxDecoration(
           color: const Color(0xFFFBFAF9),
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFD8D8D8)),
+          border: Border.all(
+              color: selectedValue == ''
+                  ? const Color(0xFFD8D8D8)
+                  : const Color(0xFF0B6244)),
         ),
         child: Padding(
           padding: const EdgeInsetsDirectional.fromSTEB(10, 0, 5, 0),

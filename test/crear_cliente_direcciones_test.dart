@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:hulp_admin/backend/direcciones_cliente.dart';
 import 'package:hulp_admin/backend/supabase/supabase.dart';
 import 'package:hulp_admin/components/crear_usuario_widget.dart';
+import 'package:hulp_admin/flutter_flow/dialog_helpers.dart';
 
 class Repo extends DireccionesClienteRepository {
   @override
@@ -67,7 +68,7 @@ void main() {
           home: Scaffold(
               body: Builder(
                   builder: (context) => TextButton(
-                      onPressed: () => showDialog(
+                      onPressed: () => showMapSafeDialog(
                           context: context,
                           builder: (_) => CrearUsuarioWidget(
                                 repository: Repo(),
@@ -128,6 +129,63 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+  testWidgets('reintenta solo los datos FE cuando falla su guardado',
+      (t) async {
+    t.view.physicalSize = const Size(1440, 950);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.resetPhysicalSize);
+    addTearDown(t.view.resetDevicePixelRatio);
+    var identidades = 0, perfiles = 0, direcciones = 0, intentosFe = 0;
+    await t.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: Builder(
+            builder: (context) => TextButton(
+                  onPressed: () => showDialog(
+                    context: context,
+                    builder: (_) => CrearUsuarioWidget(
+                      repository: Repo(),
+                      mapaBuilder: (_) => const SizedBox(height: 100),
+                  crearIdentidad: (_, __) async {
+                        identidades++;
+                        return 'cliente';
+                      },
+                      guardarPerfil: (_) async => perfiles++,
+                      guardarDirecciones: (_) async => direcciones++,
+                      guardarFacturacion: (id, datos, revision) async {
+                        expect(id, 'cliente');
+                        expect(revision, 0);
+                        expect(datos['requiere_fe'], isTrue);
+                        intentosFe++;
+                        if (intentosFe == 1) throw StateError('Sin red');
+                        return {...datos, 'revision': 1};
+                      },
+                    ),
+                  ),
+                  child: const Text('Abrir'),
+                )),
+      ),
+    ));
+    await t.tap(find.text('Abrir'));
+    await t.pumpAndSettle();
+    await datos(t);
+    await direccion(t, 'Calle 1');
+    await t.tap(find.text('Facturación'));
+    await t.pumpAndSettle();
+    expect(find.text('Identificación fiscal'), findsOneWidget);
+    expect(find.text('Contacto de facturación'), findsOneWidget);
+    final radioSi = find.byWidgetPredicate((w) => w is Radio<bool> && w.value);
+    await t.tap(radioSi);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Registrar cliente').last);
+    await t.pumpAndSettle();
+    expect(find.textContaining('alta quedó incompleta'), findsOneWidget);
+    await t.tap(find.text('Registrar cliente').last);
+    await t.pumpAndSettle();
+    expect([identidades, perfiles, direcciones, intentosFe], [1, 1, 1, 2]);
+    expect(find.text('Registrar cliente'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets(
       'monta el mapa al abrir Direcciones y conserva el borrador al volver',
       (t) async {
@@ -144,6 +202,10 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Mapa visible'), findsOneWidget);
     final calle = find.widgetWithText(TextFormField, 'Calle y número');
+    final ciudad = t.getTopLeft(find.text('Ciudad *'));
+    final mapa = t.getBottomLeft(find.text('Mapa visible'));
+    expect(ciudad.dy, lessThan(mapa.dy));
+    expect(mapa.dy, lessThan(t.getTopLeft(calle).dy));
     await t.ensureVisible(calle);
     await t.enterText(calle, 'Calle del borrador');
     await t.tap(find.text('Datos del cliente'));

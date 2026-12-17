@@ -5,6 +5,8 @@ import '/components/hulp_modal_actions.dart';
 import '/components/hulp_numeric_input.dart';
 import '/backend/supabase/supabase.dart';
 import '/backend/direcciones_cliente.dart';
+import '/backend/facturacion_solicitudes.dart';
+import 'perfil_fe_form.dart';
 import '/custom_code/actions/create_user.dart' as actions;
 import '/flutter_flow/custom_functions.dart' as functions;
 import '/flutter_flow/ubicacion_helpers.dart';
@@ -20,11 +22,14 @@ class CrearUsuarioWidget extends StatefulWidget {
       this.crearIdentidad,
       this.guardarPerfil,
       this.guardarDirecciones,
+      this.guardarFacturacion,
       this.mapaBuilder});
   final DireccionesClienteRepository? repository;
   final Future<String?> Function(String correo, String clave)? crearIdentidad;
   final Future<void> Function(Map<String, dynamic>)? guardarPerfil;
   final Future<void> Function(List<Map<String, dynamic>>)? guardarDirecciones;
+  final Future<Map<String, dynamic>> Function(
+      String, Map<String, dynamic>, int)? guardarFacturacion;
   final Widget Function(ValueChanged<Coordenadas?>)? mapaBuilder;
   @override
   State<CrearUsuarioWidget> createState() => _CrearUsuarioWidgetState();
@@ -35,6 +40,8 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
   late final repo = widget.repository ?? DireccionesClienteRepository();
   final datosForm = GlobalKey<FormState>();
   final direccionForm = GlobalKey<FormState>();
+  final _formFe = GlobalKey<PerfilFeFormState>();
+  Map<String, dynamic>? _datosFe;
   final nombres = TextEditingController(), apellidos = TextEditingController();
   final documento = TextEditingController(), telefono = TextEditingController();
   final correo = TextEditingController(),
@@ -52,6 +59,7 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
   int tab = 0, revisionMapa = 0;
   int? seleccion;
   bool guardando = false, cargando = true, perfilGuardado = false;
+  bool _direccionesGuardadas = false;
   bool ocultarClave = true, ocultarConfirmar = true;
   String firmaInicial = '';
   Map<String, dynamic>? perfilPendiente;
@@ -168,20 +176,27 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
 
   Future<void> _registrar() async {
     if (guardando) return;
+    if (_datosFe != null && _formFe.currentState?.validar() != true) {
+      setState(() => tab = 2);
+      return;
+    }
     if (usuarioId == null) {
       if (!_validarDatos()) {
         setState(() => tab = 0);
         return;
       }
       if (cambiosDireccion || direcciones.isEmpty) {
-        if (tab != 1) {
+        if (direcciones.isEmpty && !cambiosDireccion && tab != 1) {
           setState(() {
             tab = 1;
             error = 'Agrega al menos una dirección.';
           });
           return;
         }
-        if (!_agregarLista()) return;
+        if (!_agregarLista()) {
+          setState(() => tab = 1);
+          return;
+        }
       }
       final primera = direcciones.first;
       perfilPendiente = {
@@ -227,16 +242,24 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
         }
         perfilGuardado = true;
       }
-      final rows = direcciones
-          .map((d) => {...d, 'usuario_id': usuarioId, 'activo': true})
-          .toList();
-      if (widget.guardarDirecciones != null) {
-        await widget.guardarDirecciones!(rows);
-      } else {
-        // IDs estables: reintentar una respuesta perdida no duplica direcciones.
-        await SupaFlow.client
-            .from('direcciones_usuario')
-            .upsert(rows, onConflict: 'id');
+      if (!_direccionesGuardadas) {
+        final rows = direcciones
+            .map((d) => {...d, 'usuario_id': usuarioId, 'activo': true})
+            .toList();
+        if (widget.guardarDirecciones != null) {
+          await widget.guardarDirecciones!(rows);
+        } else {
+          // IDs estables: reintentar una respuesta perdida no duplica direcciones.
+          await SupaFlow.client
+              .from('direcciones_usuario')
+              .upsert(rows, onConflict: 'id');
+        }
+        _direccionesGuardadas = true;
+      }
+      final datosFe = _datosFe;
+      if (datosFe != null) {
+        await (widget.guardarFacturacion ?? guardarPerfilFe)(
+            usuarioId!, datosFe, 0);
       }
       if (mounted) Navigator.of(context).pop(true);
     } catch (_) {
@@ -350,7 +373,7 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
             _opciones(
                 'Tipo de documento *',
                 [
-                  'Cédula de ciudadania',
+                  'Cédula de ciudadanía',
                   'Carnet de extranjería',
                   'Pasaporte',
                   'NIT',
@@ -516,7 +539,9 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
                               child: Row(children: [
                                 _tab('Datos del cliente', 0),
                                 const SizedBox(width: 6),
-                                _tab('Direcciones (${direcciones.length})', 1)
+                                _tab('Direcciones (${direcciones.length})', 1),
+                                const SizedBox(width: 6),
+                                _tab('Facturación', 2),
                               ])),
                           const Divider(height: 1),
                           const SizedBox(height: 24),
@@ -532,6 +557,22 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
                                         Offstage(
                                             offstage: tab != 1,
                                             child: _direcciones()),
+                                        Offstage(
+                                          offstage: tab != 2,
+                                          child: PerfilFeForm(
+                                            key: _formFe,
+                                            registro: true,
+                                            nombreContacto:
+                                                '${nombres.text.trim()} ${apellidos.text.trim()}',
+                                            correoContacto: correo.text,
+                                            ciudades: ciudades
+                                                .map((c) => c.nombre)
+                                                .whereType<String>()
+                                                .toList(),
+                                            onChanged: (datos) =>
+                                                _datosFe = datos,
+                                          ),
+                                        ),
                                       ])))),
                           if (error != null)
                             Padding(
@@ -655,25 +696,6 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
                 hint: 'Ej. Casa de mamá',
                 validator: (v) =>
                     (v?.trim().isEmpty ?? true) ? 'Ingresa un nombre.' : null),
-          _campo('Dirección *', direccion,
-              hint: 'Calle y número',
-              validator: (v) =>
-                  (v?.trim().isEmpty ?? true) ? 'Ingresa la dirección.' : null),
-          LayoutBuilder(builder: (context, constraints) {
-            final complementoField = _campo(
-                'Complemento (opcional)', complemento,
-                hint: 'Ej. Apto 101, Torre A');
-            final referenciaField = _campo('Referencia (opcional)', referencia,
-                hint: 'Ej. Portería norte');
-            if (constraints.maxWidth < 400) {
-              return Column(children: [complementoField, referenciaField]);
-            }
-            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: complementoField),
-              const SizedBox(width: 12),
-              Expanded(child: referenciaField),
-            ]);
-          }),
           const Text('Ciudad *'),
           const SizedBox(height: 6),
           SearchableDropdown(
@@ -710,6 +732,26 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
                     onCambio: (v) {
                       if (mounted) setState(() => punto = v);
                     }),
+          if (tab == 1) const SizedBox(height: 14),
+          _campo('Dirección *', direccion,
+              hint: 'Calle y número',
+              validator: (v) =>
+                  (v?.trim().isEmpty ?? true) ? 'Ingresa la dirección.' : null),
+          LayoutBuilder(builder: (context, constraints) {
+            final complementoField = _campo(
+                'Complemento (opcional)', complemento,
+                hint: 'Ej. Apto 101, Torre A');
+            final referenciaField = _campo('Referencia (opcional)', referencia,
+                hint: 'Ej. Portería norte');
+            if (constraints.maxWidth < 400) {
+              return Column(children: [complementoField, referenciaField]);
+            }
+            return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: complementoField),
+              const SizedBox(width: 12),
+              Expanded(child: referenciaField),
+            ]);
+          }),
         ]));
   }
 }

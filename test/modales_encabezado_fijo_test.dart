@@ -92,6 +92,8 @@ void main() {
   String? categoriaEditada;
   var permitirEdicionServicio = false;
   var permitirEdicionCategoria = false;
+  Map<String, Object?> resumenFinalizacion = {};
+  var cierres = 0;
   setUpAll(() async {
     final config =
         jsonDecode(await File('.dart_tool/package_config.json').readAsString())
@@ -111,6 +113,18 @@ void main() {
       anonKey: 'test-key',
       debug: false,
       httpClient: MockClient((request) async {
+        if (request.url.path.endsWith('/functions/v1/solicitudes-finanzas')) {
+          final accion = (jsonDecode(request.body) as Map)['accion'];
+          if (accion == 'resumen_finalizacion_admin') {
+            return http.Response(jsonEncode(resumenFinalizacion), 200,
+                headers: {'content-type': 'application/json'});
+          }
+          if (accion == 'finalizar_admin') {
+            cierres++;
+            return http.Response('true', 200,
+                headers: {'content-type': 'application/json'});
+          }
+        }
         if (permitirEdicionCategoria &&
             request.method == 'PATCH' &&
             request.url.pathSegments.last == 'categorias') {
@@ -128,6 +142,14 @@ void main() {
         expect(request.method, 'GET'); // Abrir/cerrar nunca escribe datos.
         final tabla = request.url.pathSegments.last;
         final rows = <String, List<Map<String, dynamic>>>{
+          'solicitudes_servicio': [
+            {
+              'id': 'solicitud-1',
+              'profesional_id': 'proveedor-1',
+              'forma_pago': resumenFinalizacion['forma_pago'],
+              'estado_pago': 'pendiente',
+            },
+          ],
           'vw_resumen_categorias': [
             {
               'id': 'cat-1',
@@ -147,19 +169,20 @@ void main() {
               'apellidos': 'Apellido'
             }
           ],
-          if (tabla == 'servicios' || tabla == 'vw_resumen_servicios') tabla: [
-            {
-              'id': 'servicio-1',
-              'subcategoria_id': 'sub-1',
-              'nombre': nombreEditado ?? 'Servicio',
-              'descripcion': 'Descripción',
-              'informacion_relevante': 'Información del servicio',
-              'precio': 10000.0,
-              'estado': 'activo',
-              'destacado': false,
-              'fotos': List.filled(3, 'https://imagenes.test/modal.png'),
-            }
-          ],
+          if (tabla == 'servicios' || tabla == 'vw_resumen_servicios')
+            tabla: [
+              {
+                'id': 'servicio-1',
+                'subcategoria_id': 'sub-1',
+                'nombre': nombreEditado ?? 'Servicio',
+                'descripcion': 'Descripción',
+                'informacion_relevante': 'Información del servicio',
+                'precio': 10000.0,
+                'estado': 'activo',
+                'destacado': false,
+                'fotos': List.filled(3, 'https://imagenes.test/modal.png'),
+              }
+            ],
           'soporte': [
             {
               'id': 'soporte-1',
@@ -195,6 +218,14 @@ void main() {
   });
   tearDownAll(() => Supabase.instance.dispose());
   setUp(() {
+    resumenFinalizacion = {
+      'forma_pago': 'app',
+      'pagado': false,
+      'monto': 10500,
+      'revision': 1,
+      'metodo_pago': 'sin_registrar',
+    };
+    cierres = 0;
     permitirEdicionServicio = false;
     nombreEditado = null;
     permitirEdicionCategoria = false;
@@ -441,6 +472,78 @@ void main() {
       await tester.pump();
     });
   }
+
+  for (final (formaPago, metodo, pagado, mensaje) in [
+    ('app', 'sin_registrar', false, 'Sin método de pago registrado'),
+    ('app', 'sin_predeterminado', false, 'Sin método de pago predeterminado'),
+    ('app', 'disponible', false, 'Pendiente de cobro'),
+    ('app', null, true, 'Pago registrado'),
+    ('directo', null, false, 'Pago directo'),
+  ]) {
+    testWidgets('finalización muestra $mensaje y centra las acciones',
+        (tester) async {
+      resumenFinalizacion.addAll({
+        'forma_pago': formaPago,
+        'metodo_pago': metodo,
+        'pagado': pagado,
+      });
+      await tester.pumpWidget(const MaterialApp(
+        home: Scaffold(
+          body: FinalizarServicio2Widget(servicioId: 'solicitud-1'),
+        ),
+      ));
+      await esperar(tester);
+      final sinCobrar =
+          find.widgetWithText(OutlinedButton, 'Finalizar sin cobrar');
+      final cobrar = find.widgetWithText(FilledButton, 'Finalizar y cobrar');
+      expect(find.text(mensaje), findsOneWidget);
+      expect(find.text(r'$10.500 COP'), findsOneWidget);
+      expect(
+          tester.widget<FilledButton>(cobrar).enabled, metodo == 'disponible');
+      expect(tester.getCenter(sinCobrar).dy, tester.getCenter(cobrar).dy);
+      final anchoAcciones =
+          tester.getRect(sinCobrar).expandToInclude(tester.getRect(cobrar));
+      expect(anchoAcciones.center.dx,
+          closeTo(tester.getCenter(find.text('Finalizar servicio')).dx, 1));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('cerrar sin cobrar requiere confirmación para un pago por la app',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Builder(
+      builder: (context) => TextButton(
+        onPressed: () => showDialog<bool>(
+          context: context,
+          builder: (_) => const Dialog(
+            child: FinalizarServicio2Widget(servicioId: 'solicitud-1'),
+          ),
+        ),
+        child: const Text('Abrir'),
+      ),
+    ))));
+    await tester.tap(find.text('Abrir'));
+    await esperar(tester);
+    final sinCobrar =
+        find.widgetWithText(OutlinedButton, 'Finalizar sin cobrar');
+    await tester.tap(sinCobrar);
+    await esperar(tester);
+    expect(
+        find.text(
+            'El servicio quedará finalizado y el pago seguirá pendiente.'),
+        findsOneWidget);
+    await tester.tap(find.text('Volver'));
+    await esperar(tester);
+    expect(cierres, 0);
+    await tester.tap(sinCobrar);
+    await esperar(tester);
+    await tester.tap(find.text('Confirmar'));
+    await esperar(tester);
+    expect(cierres, 1);
+    expect(find.byType(FinalizarServicio2Widget), findsNothing);
+  });
 
   for (final ancho in [320.0, 1000.0]) {
     testWidgets('aviso al proveedor anterior mantiene las acciones a $ancho px',

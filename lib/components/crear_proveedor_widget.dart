@@ -847,7 +847,7 @@ class _CrearProveedorWidgetState extends State<CrearProveedorWidget> {
                                                 .tipodocumentoValueController ??=
                                             FormFieldController<String>(null),
                                         options: [
-                                          'Cédula de ciudadania',
+                                          'Cédula de ciudadanía',
                                           'Carnet de extranjería',
                                           'Pasaporte',
                                           'NIT',

@@ -144,23 +144,18 @@ class PlacesService {
   final _centrosCiudad = <String, Coordenadas>{};
   final _consultasCiudad = <String, Future<Coordenadas?>>{};
 
-  /// Resuelve solo el encuadre de una ciudad. No crea una dirección ni un punto
-  /// seleccionado; conserva en memoria éxitos y peticiones simultáneas.
-  Future<Coordenadas?> resolverCentroCiudad(
-    String ciudad, {
-    String? departamento,
-  }) async {
+  /// Resuelve el encuadre por ciudad y país. Conserva en memoria los resultados
+  /// válidos y comparte las peticiones simultáneas para la misma ciudad.
+  Future<Coordenadas?> resolverCentroCiudad(String ciudad) async {
     final nombre = ciudad.trim();
-    final region = departamento?.trim() ?? '';
     if (claveApi.isEmpty || nombre.isEmpty) return null;
-    final identidad =
-        '${_normalizarLugar(nombre)}|${_normalizarLugar(region)}|CO';
+    final identidad = _normalizarLugar(nombre);
     final guardado = _centrosCiudad[identidad];
     if (guardado != null) return guardado;
     final pendiente = _consultasCiudad[identidad];
     if (pendiente != null) return pendiente;
 
-    final consulta = _consultarCentroCiudad(nombre, region);
+    final consulta = _consultarCentroCiudad(nombre);
     _consultasCiudad[identidad] = consulta;
     try {
       final centro = await consulta;
@@ -187,75 +182,115 @@ class PlacesService {
     return normalizado == 'bogotadc' ? 'bogota' : normalizado;
   }
 
-  Future<Coordenadas?> _consultarCentroCiudad(
-      String ciudad, String region) async {
+  Future<Coordenadas?> _consultarCentroCiudad(String ciudad) async {
     try {
-      final respuesta = await http
-          .get(Uri.https(
-            'maps.googleapis.com',
-            '/maps/api/geocode/json',
-            {
-              'address': [ciudad, if (region.isNotEmpty) region, 'Colombia']
-                  .join(', '),
-              'components': 'country:CO',
-              'language': 'es',
-              'key': claveApi,
-            },
-          ))
-          .timeout(const Duration(seconds: 10));
-      if (respuesta.statusCode != 200) return null;
-      final cuerpo = jsonDecode(utf8.decode(respuesta.bodyBytes));
-      if (cuerpo is! Map || cuerpo['status'] != 'OK') return null;
-      final resultados = cuerpo['results'];
-      if (resultados is! List) return null;
-      final centros = <Coordenadas>{};
-      for (final resultado in resultados.whereType<Map>()) {
-        if (resultado['partial_match'] == true) continue;
-        final tipos = (resultado['types'] as List?)?.whereType<String>() ?? [];
-        if (!tipos.any(const {
-          'locality',
-          'postal_town',
-          'administrative_area_level_2'
-        }.contains)) {
-          continue;
-        }
-        final componentes = resultado['address_components'];
-        if (componentes is! List) continue;
-        bool coincide(String tipo, String valor) =>
-            componentes.whereType<Map>().any((c) {
-              final tipos = c['types'];
-              return tipos is List &&
-                  tipos.contains(tipo) &&
-                  [c['long_name'], c['short_name']].whereType<String>().any(
-                        (nombre) =>
-                            _normalizarLugar(nombre) == _normalizarLugar(valor),
-                      );
-            });
-        if (!coincide('country', 'CO') ||
-            !(coincide('locality', ciudad) ||
-                coincide('postal_town', ciudad) ||
-                coincide('administrative_area_level_2', ciudad)) ||
-            (region.isNotEmpty &&
-                !coincide('administrative_area_level_1', region))) {
-          continue;
-        }
-        final ubicacion = resultado['geometry']?['location'];
-        final lat = (ubicacion?['lat'] as num?)?.toDouble();
-        final lng = (ubicacion?['lng'] as num?)?.toDouble();
-        if (lat == null ||
-            lng == null ||
-            !lat.isFinite ||
-            !lng.isFinite ||
-            lat.abs() > 90 ||
-            lng.abs() > 180) {
-          continue;
-        }
-        centros.add(Coordenadas(lat, lng));
-      }
-      return centros.length == 1 ? centros.single : null;
+      final inicial = await _geocodificarCentro(ciudad);
+      final departamento = inicial.departamento;
+      if (departamento == null) return inicial.centro;
+      final especifico = await _geocodificarCentro(
+        ciudad,
+        departamento: departamento,
+      );
+      return especifico.centro;
     } catch (_) {
       return null;
     }
+  }
+
+  Future<({Coordenadas? centro, String? departamento})> _geocodificarCentro(
+    String ciudad, {
+    String? departamento,
+  }) async {
+    const sinCentro = (centro: null, departamento: null);
+    const tipoDepartamento = 'administrative_area_level_1';
+    const tipoMunicipio = 'administrative_area_level_2';
+    const tiposCiudad = {'locality', 'postal_town', tipoMunicipio};
+    final respuesta = await http
+        .get(Uri.https('maps.googleapis.com', '/maps/api/geocode/json', {
+          'address': [
+            ciudad,
+            if (departamento != null) departamento,
+            'Colombia'
+          ].join(', '),
+          'components': 'country:CO',
+          'language': 'es',
+          'key': claveApi,
+        }))
+        .timeout(const Duration(seconds: 10));
+    if (respuesta.statusCode != 200) return sinCentro;
+    final data = jsonDecode(utf8.decode(respuesta.bodyBytes));
+    if (data is! Map || data['status'] != 'OK') return sinCentro;
+    final resultados = data['results'];
+    if (resultados is! List) return sinCentro;
+
+    final centros = <Coordenadas>{};
+    final centrosUrbanos = <Coordenadas>{};
+    final departamentos = <String>{};
+    for (final resultado in resultados.whereType<Map>()) {
+      if (resultado['partial_match'] == true) continue;
+      final tipos = resultado['types'];
+      final componentes = resultado['address_components'];
+      if (tipos is! List || componentes is! List) continue;
+      final nombres = <String, String>{};
+      for (final componente in componentes.whereType<Map>()) {
+        final tiposComponente = componente['types'];
+        final nombre = componente['long_name'] ?? componente['short_name'];
+        if (tiposComponente is! List || nombre is! String) continue;
+        for (final tipo in tiposComponente.whereType<String>()) {
+          nombres[tipo] = tipo == 'country'
+              ? (componente['short_name'] as String? ?? nombre)
+              : nombre;
+        }
+      }
+      final pais = nombres['country']?.toLowerCase();
+      if (pais != 'co' && pais != 'colombia') continue;
+      final departamentoResultado = nombres[tipoDepartamento];
+      if (departamento == null &&
+          tipos.contains(tipoDepartamento) &&
+          departamentoResultado?.trim().toLowerCase() == ciudad.toLowerCase()) {
+        // Google puede resolver el departamento homónimo en lugar de la ciudad.
+        departamentos.add(departamentoResultado!);
+        continue;
+      }
+      if (departamento != null && departamentoResultado != departamento) {
+        continue;
+      }
+      bool coincideCiudad(String tipo) {
+        final nombre = nombres[tipo];
+        return nombre != null &&
+            _normalizarLugar(nombre) == _normalizarLugar(ciudad);
+      }
+
+      if (!tipos.any(tiposCiudad.contains) ||
+          !tiposCiudad.any(coincideCiudad)) {
+        continue;
+      }
+      final ubicacion = resultado['geometry']?['location'];
+      final lat = (ubicacion?['lat'] as num?)?.toDouble();
+      final lng = (ubicacion?['lng'] as num?)?.toDouble();
+      if (lat == null ||
+          lng == null ||
+          !lat.isFinite ||
+          !lng.isFinite ||
+          lat.abs() > 90 ||
+          lng.abs() > 180) {
+        continue;
+      }
+      final centro = Coordenadas(lat, lng);
+      centros.add(centro);
+      if (tipos.contains('locality') && coincideCiudad('locality')) {
+        centrosUrbanos.add(centro);
+      }
+    }
+    final candidatos = departamento != null && centrosUrbanos.isNotEmpty
+        ? centrosUrbanos
+        : centros;
+    return (
+      centro: candidatos.length == 1 ? candidatos.single : null,
+      departamento: candidatos.isEmpty && departamentos.length == 1
+          ? departamentos.single
+          : null,
+    );
   }
 
   /// Identificador de sesión de facturación. Google cobra el autocompletado

@@ -15,10 +15,8 @@ import '/web/menu/menu_widget.dart';
 import 'dart:ui';
 import '/flutter_flow/custom_functions.dart' as functions;
 import '/index.dart';
-import 'dart:async';
 import 'solicitudes_widget.dart' show SolicitudesWidget;
 import 'package:aligned_dialog/aligned_dialog.dart';
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -34,7 +32,6 @@ class SolicitudesModel extends FlutterFlowModel<SolicitudesWidget> {
   FocusNode? textFieldFocusNode;
   TextEditingController? textController;
   String? Function(BuildContext, String?)? textControllerValidator;
-  Completer<List<VwSolicitudesServiciosCompletaRow>>? requestCompleter;
   Stream<List<VwSolicitudesServiciosCompletaRow>>? containerSupabaseStream;
   // State field(s) for DropDownOrden widget.
   String? dropDownOrdenValue;
@@ -62,21 +59,5 @@ class SolicitudesModel extends FlutterFlowModel<SolicitudesWidget> {
     textController?.dispose();
 
     paginatedDataTableController.dispose();
-  }
-
-  /// Additional helper methods.
-  Future waitForRequestCompleted({
-    double minWait = 0,
-    double maxWait = double.infinity,
-  }) async {
-    final stopwatch = Stopwatch()..start();
-    while (true) {
-      await Future.delayed(Duration(milliseconds: 50));
-      final timeElapsed = stopwatch.elapsedMilliseconds;
-      final requestComplete = requestCompleter?.isCompleted ?? false;
-      if (timeElapsed > maxWait || (requestComplete && timeElapsed > minWait)) {
-        break;
-      }
-    }
   }
 }

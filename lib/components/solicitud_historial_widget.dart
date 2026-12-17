@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart';
@@ -23,10 +25,12 @@ class SolicitudHistorialWidget extends StatefulWidget {
     super.key,
     required this.solicitudId,
     required this.visible,
+    this.cambios,
   });
 
   final String? solicitudId;
   final bool visible;
+  final Stream<String?>? cambios;
 
   @override
   State<SolicitudHistorialWidget> createState() =>
@@ -35,12 +39,15 @@ class SolicitudHistorialWidget extends StatefulWidget {
 
 class _SolicitudHistorialWidgetState extends State<SolicitudHistorialWidget> {
   Future<List<ActividadSolicitud>>? _historial;
+  StreamSubscription<String?>? _suscripcion;
+  Timer? _recarga;
   _Filtro _filtro = _Filtro.todo;
 
   @override
   void initState() {
     super.initState();
     _cargarAlAbrir();
+    _escuchar();
   }
 
   @override
@@ -50,7 +57,29 @@ class _SolicitudHistorialWidgetState extends State<SolicitudHistorialWidget> {
       _historial = null;
       _filtro = _Filtro.todo;
     }
+    if (oldWidget.cambios != widget.cambios) _escuchar();
     _cargarAlAbrir();
+  }
+
+  void _escuchar() {
+    unawaited(_suscripcion?.cancel());
+    _suscripcion = widget.cambios?.listen((id) {
+      if (id != null && id != widget.solicitudId) return;
+      _recarga ??= Timer(const Duration(milliseconds: 160), () {
+        _recarga = null;
+        if (!mounted) return;
+        setState(() {
+          _historial = widget.visible ? _cargar(widget.solicitudId) : null;
+        });
+      });
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_suscripcion?.cancel());
+    _recarga?.cancel();
+    super.dispose();
   }
 
   void _cargarAlAbrir() {
@@ -114,7 +143,8 @@ class _SolicitudHistorialWidgetState extends State<SolicitudHistorialWidget> {
               key: ValueKey(widget.solicitudId),
               future: _historial,
               builder: (context, snapshot) {
-                if (snapshot.connectionState == ConnectionState.waiting) {
+                if (!snapshot.hasData &&
+                    snapshot.connectionState == ConnectionState.waiting) {
                   return widget.visible
                       ? const Center(child: CircularProgressIndicator())
                       : const SizedBox.shrink();
@@ -149,8 +179,8 @@ class _SolicitudHistorialWidgetState extends State<SolicitudHistorialWidget> {
       List<ActividadSolicitud> actividades, FlutterFlowTheme theme) {
     final dias = <DateTime, List<ActividadSolicitud>>{};
     for (final actividad in actividades) {
-      if (_filtro == _Filtro.operacion && actividad.esFinanciera ||
-          _filtro == _Filtro.cambios && !actividad.esFinanciera) {
+      if (_filtro == _Filtro.operacion && actividad.esCambio ||
+          _filtro == _Filtro.cambios && !actividad.esCambio) {
         continue;
       }
       final fecha = actividad.fechaColombia;
@@ -225,7 +255,10 @@ class _EventoHistorial extends StatelessWidget {
         TipoActividadSolicitud.enCamino => Icons.local_shipping_outlined,
         TipoActividadSolicitud.iniciada => Icons.play_arrow_outlined,
         TipoActividadSolicitud.financiera => Icons.edit_outlined,
+        TipoActividadSolicitud.horaOperativa => Icons.schedule_outlined,
         TipoActividadSolicitud.asignacion => Icons.assignment_ind_outlined,
+        TipoActividadSolicitud.marcador => Icons.flag_outlined,
+        TipoActividadSolicitud.confirmacionWhatsApp => Icons.smartphone,
       };
 
   @override
@@ -284,6 +317,12 @@ class _EventoHistorial extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsets.only(top: 3),
                           child: Text(autor, style: secundaria),
+                        ),
+                      if (actividad.cambios.isEmpty && actividad.motivo != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text('Motivo: ${actividad.motivo}',
+                              style: secundaria),
                         ),
                       if (actividad.cambios.isNotEmpty)
                         Padding(

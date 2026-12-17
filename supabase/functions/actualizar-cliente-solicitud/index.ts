@@ -8,6 +8,8 @@ interface ReqPayload {
   correoElectronico: string
   direccion: string
   ciudad: string
+  nombres?: string
+  apellidos?: string
   soloContacto?: boolean
 }
 
@@ -37,6 +39,15 @@ export default {
     const direccion = payload.direccion?.trim() ?? ''
     const ciudad = payload.ciudad?.trim()
     const soloContacto = payload.soloContacto === true
+    const editarNombre = payload.nombres !== undefined || payload.apellidos !== undefined
+    if (editarNombre && (
+      typeof payload.nombres !== 'string' || !payload.nombres.trim() ||
+      typeof payload.apellidos !== 'string'
+    )) {
+      return errorResponse('Ingresa nombres válidos para el cliente', 400)
+    }
+    const nombres = editarNombre ? payload.nombres!.trim() : undefined
+    const apellidos = editarNombre ? payload.apellidos!.trim() : undefined
 
     if (!usuarioId || (correoElectronico && !emailPattern.test(correoElectronico))) {
       return errorResponse('Los datos del cliente no son válidos', 400)
@@ -63,7 +74,7 @@ export default {
 
     const { data: cliente, error: clienteError } = await ctx.supabaseAdmin
       .from('usuarios')
-      .select('id, rol, correo_electronico, telefono, direccion, ciudad')
+      .select('id, rol, nombres, apellidos, correo_electronico, telefono, direccion, ciudad')
       .eq('id', usuarioId)
       .maybeSingle()
 
@@ -101,8 +112,10 @@ export default {
     const telefonoCambio = (cliente.telefono ?? '') !== telefono
     const direccionCambio = !soloContacto && (cliente.direccion ?? '') !== direccion
     const ciudadCambio = !soloContacto && (cliente.ciudad ?? '') !== ciudad
+    const nombreCambio = editarNombre &&
+      ((cliente.nombres ?? '') !== nombres || (cliente.apellidos ?? '') !== apellidos)
 
-    if (!correoCambio && !telefonoCambio && !direccionCambio && !ciudadCambio) {
+    if (!correoCambio && !telefonoCambio && !direccionCambio && !ciudadCambio && !nombreCambio) {
       return Response.json({ ok: true, changed: false })
     }
 
@@ -141,12 +154,13 @@ export default {
       await ctx.supabaseAdmin
         .from('usuarios')
         .update({
-          telefono: celularQuickAdd ? celular.substring(2) : telefono,
-          correo_electronico: correoNuevo,
+          ...(telefonoCambio ? { telefono: celularQuickAdd ? celular.substring(2) : telefono } : {}),
+          ...(correoCambio ? { correo_electronico: correoNuevo } : {}),
+          ...(nombreCambio ? { nombres, apellidos } : {}),
           ...(!soloContacto ? { direccion, ciudad } : {}),
         })
         .eq('id', usuarioId)
-        .select('id, telefono, correo_electronico, direccion, ciudad')
+        .select('id, nombres, apellidos, telefono, correo_electronico, direccion, ciudad')
         .single()
 
     if (actualizacionError) {

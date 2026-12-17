@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -176,6 +177,84 @@ void main() {
     }
   }
 
+  testWidgets('lista y detalle de soporte muestran día antes del mes',
+      (tester) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    soporteAlternativo = {
+      ..._soporte,
+      'fecha_hora': '2026-06-05T10:00:00-05:00',
+    };
+    Future<void> esperarDatos() async {
+      for (var i = 0; i < 4; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await cargar(tester, const SoporteWidget(), 1600, 900);
+    await esperarDatos();
+    expect(find.textContaining('5/6/2026'), findsOneWidget);
+    expect(find.textContaining('6/5/2026'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+    await cargar(
+        tester,
+        const Scaffold(body: DetalleSoporteWidget(idSoporte: 'soporte-1')),
+        1600,
+        900);
+    await esperarDatos();
+    expect(find.textContaining('5/6/2026'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
+  testWidgets('contador de soporte refleja los filtros y la búsqueda',
+      (tester) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    await cargar(tester, const SoporteWidget(), 1600, 900);
+
+    Future<void> actualizar() async {
+      for (var i = 0; i < 5; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    void verificar(int cantidad) {
+      final tabla = tester.widget<FlutterFlowDataTable<SoporteRow>>(
+          find.byType(FlutterFlowDataTable<SoporteRow>));
+      expect(tabla.data, hasLength(cantidad));
+      expect(find.text('Número de solicitudes: $cantidad'), findsOneWidget);
+    }
+
+    await actualizar();
+    verificar(2);
+    final filtros = find.byType(FlutterFlowDropDown<String>);
+    tester.widget<FlutterFlowDropDown<String>>(filtros.at(0)).onChanged!('pendiente');
+    await actualizar();
+    verificar(1);
+    tester.widget<FlutterFlowDropDown<String>>(filtros.at(1)).onChanged!('Consulta general');
+    await actualizar();
+    verificar(0);
+    tester.widget<FlutterFlowDropDown<String>>(filtros.at(0)).onChanged!(null);
+    await actualizar();
+    verificar(1);
+    await tester.enterText(find.byType(TextFormField).first, 'inexistente');
+    await tester.pump(const Duration(seconds: 3));
+    await actualizar();
+    verificar(0);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+
   for (final variante in ['nulos', 'ausentes', 'estado vacío']) {
     testWidgets('Soporte muestra registros con datos $variante',
         (tester) async {
@@ -266,6 +345,35 @@ void main() {
           find.byType(FlutterFlowDataTable<SoporteRow>));
       expect(table.minWidth, 1400);
       expect(table.data, hasLength(2));
+
+      if (width == 1024) {
+        final asunto = find.text(_soporte['asunto']! as String);
+        final horizontal = find.descendant(
+          of: find.byType(FlutterFlowDataTable<SoporteRow>),
+          matching: find.byWidgetPredicate((widget) =>
+              widget is Scrollable && widget.axisDirection == AxisDirection.right),
+        ).first;
+        final position = tester.state<ScrollableState>(horizontal).position;
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer();
+        await mouse.moveTo(tester.getCenter(asunto));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(asunto, findsNWidgets(2));
+
+        final sobreAviso = tester.getCenter(asunto.last);
+        await mouse.moveTo(sobreAviso);
+        await tester.pump();
+        expect(asunto, findsNWidgets(2));
+        await tester.sendEventToBinding(PointerScrollEvent(
+          kind: PointerDeviceKind.mouse,
+          position: sobreAviso,
+          scrollDelta: const Offset(120, 0),
+        ));
+        await tester.pump();
+        expect(position.pixels, greaterThan(0));
+        await mouse.removePointer();
+      }
+
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pump();

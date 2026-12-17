@@ -8,6 +8,11 @@ import 'package:hulp_admin/components/buscador_cliente_direcciones.dart';
 
 class CiudadesPrueba extends DireccionesClienteRepository {
   @override
+  Future<List<UsuariosRow>> buscarClientes(String texto,
+          {UsuariosRow? desde}) async =>
+      [];
+
+  @override
   Future<List<CiudadesRow>> ciudades({bool soloActivas = false}) async => [
         CiudadesRow({'id': 'cali', 'nombre': 'Cali', 'activo': true}),
       ];
@@ -69,7 +74,6 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(
             body: BuscadorClienteDirecciones(
-                clientes: const [],
                 repository: CiudadesPrueba(),
                 quickAdd: repo,
                 ciudadInicial: 'cali',
@@ -154,11 +158,13 @@ void main() {
     await completar(t);
     await t.tap(guardar);
     await t.pump();
-    await t.tap(find.byType(ElevatedButton).last);
-    await t.tap(find.byTooltip('Cerrar'));
+    final guardando = find.widgetWithText(FilledButton, 'Guardando…');
+    expect(t.widget<FilledButton>(guardando).onPressed, isNull);
+    await t.tap(guardando, warnIfMissed: false);
+    await t.tap(find.byTooltip('Cerrar'), warnIfMissed: false);
     await t.pump();
     expect(r.llamadas, 1);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(guardando, findsOneWidget);
     r.pendiente!.complete(r.resultado);
     await t.pumpAndSettle();
   });

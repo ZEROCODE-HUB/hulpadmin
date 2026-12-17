@@ -10,9 +10,11 @@ class DetalleSolicitudTabs extends StatefulWidget {
       required this.datos,
       required this.finanzas,
       this.solicitudId,
+      this.cambios,
       required this.acciones});
   final Widget encabezado, datos, finanzas, acciones;
   final String? solicitudId;
+  final Stream<String?>? cambios;
   @override
   State<DetalleSolicitudTabs> createState() => _DetalleSolicitudTabsState();
 }
@@ -83,7 +85,9 @@ class _DetalleSolicitudTabsState extends State<DetalleSolicitudTabs> {
             SingleChildScrollView(
                 controller: finanzasScroll, child: widget.finanzas),
             SolicitudHistorialWidget(
-                solicitudId: widget.solicitudId, visible: tab == 2),
+                solicitudId: widget.solicitudId,
+                visible: tab == 2,
+                cambios: widget.cambios),
           ])),
           Container(
               padding: const EdgeInsets.only(top: 16),

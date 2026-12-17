@@ -72,7 +72,7 @@ void main() {
     'ciudad': 'Cali'
   });
   Future<void> montar(WidgetTester tester, Repo repo,
-      {Future<void> Function(String, String)? guardar}) async {
+      {Future<void> Function(String, String, String, String)? guardar}) async {
     tester.view.physicalSize = const Size(1200, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -80,7 +80,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(
         home: Scaffold(
             body: EditarClienteModal(
-                perfil: perfil,
+                perfil: UsuariosRow(Map<String, dynamic>.of(perfil.data)),
                 repository: repo,
                 guardarContacto: guardar,
                 mapaBuilder: (_) => const SizedBox(
@@ -93,11 +93,14 @@ void main() {
       (tester) async {
     final repo = Repo();
     var llamadas = 0;
-    await montar(tester, repo, guardar: (t, c) async {
+    await montar(tester, repo, guardar: (t, c, nombres, apellidos) async {
       llamadas++;
       expect(t, '456');
+      expect(nombres, 'Messi');
+      expect(apellidos, 'Chavez');
     });
-    await tester.enterText(find.byType(TextFormField).first, '456');
+    await tester.enterText(find.byType(TextFormField).at(2), '456');
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Direcciones (2)'));
     await tester.pumpAndSettle();
     expect(find.text('Cambios sin guardar'), findsOneWidget);
@@ -107,9 +110,23 @@ void main() {
     await tester.pumpAndSettle();
     expect(llamadas, 1);
     expect(repo.ultimo, isNull);
-    await tester.tap(find.text('Direcciones (2)'));
+    expect(find.byType(EditarClienteModal), findsNothing);
+  });
+  testWidgets('permite editar nombres y apellidos del cliente', (tester) async {
+    String? nombresGuardados, apellidosGuardados;
+    await montar(tester, Repo(), guardar: (telefono, correo, nombres, apellidos) async {
+      nombresGuardados = nombres;
+      apellidosGuardados = apellidos;
+      expect(telefono, '123');
+      expect(correo, 'm@test.co');
+    });
+    expect(find.text('Messi'), findsWidgets);
+    await tester.enterText(find.byType(TextFormField).at(0), 'Lionel Andrés');
+    await tester.enterText(find.byType(TextFormField).at(1), 'Messi Cuccittini');
+    await tester.tap(find.text('Guardar cambios'));
     await tester.pumpAndSettle();
-    expect(find.text('Calle 1'), findsWidgets);
+    expect(nombresGuardados, 'Lionel Andrés');
+    expect(apellidosGuardados, 'Messi Cuccittini');
   });
   testWidgets('edita una dirección sin perder coordenadas y permite archivarla',
       (tester) async {
@@ -117,6 +134,11 @@ void main() {
     await montar(tester, repo);
     await tester.tap(find.text('Direcciones (2)'));
     await tester.pumpAndSettle();
+    final ciudad = tester.getTopLeft(find.text('Ciudad *'));
+    final mapa = tester.getBottomLeft(find.text('Mapa de prueba'));
+    final direccion = tester.getTopLeft(find.text('Dirección *'));
+    expect(ciudad.dy, lessThan(mapa.dy));
+    expect(mapa.dy, lessThan(direccion.dy));
     await tester.enterText(find.byType(TextFormField).first, 'Calle nueva');
     await tester.tap(find.text('Oficina').first);
     await tester.pumpAndSettle();

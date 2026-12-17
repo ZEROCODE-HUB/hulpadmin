@@ -1,5 +1,4 @@
 import '/backend/supabase/supabase.dart';
-import '/flutter_flow/flutter_flow_data_table.dart';
 import '/flutter_flow/flutter_flow_drop_down.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/flutter_flow_util.dart';
@@ -28,10 +27,6 @@ class ProveedoresModel extends FlutterFlowModel<ProveedoresWidget> {
   // State field(s) for DropDown widget.
   String? dropDownValue;
   FormFieldController<String>? dropDownValueController;
-  // State field(s) for PaginatedDataTable widget.
-  final paginatedDataTableController =
-      FlutterFlowDataTableController<VwCategoriasProveedoresRow>();
-
   @override
   void initState(BuildContext context) {
     menuModel = createModel(context, () => MenuModel());
@@ -42,8 +37,6 @@ class ProveedoresModel extends FlutterFlowModel<ProveedoresWidget> {
     menuModel.dispose();
     textFieldFocusNode?.dispose();
     textController?.dispose();
-
-    paginatedDataTableController.dispose();
   }
 
   /// Additional helper methods.

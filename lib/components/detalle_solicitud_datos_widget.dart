@@ -114,11 +114,12 @@ class DetalleSolicitudDatosWidget extends StatelessWidget {
     final tema = FlutterFlowTheme.of(context);
     final ubicacion =
         _valor(solicitud.ubicacion, alternativa: 'Sin dirección especificada');
-    final fechaHora = [
-      if (solicitud.fecha != null) dateTimeFormat('d/M/y', solicitud.fecha),
-      if (solicitud.hora?.time != null)
-        dateTimeFormat('jm', solicitud.hora!.time),
-    ].join(' · ');
+    final fecha = solicitud.fecha == null
+        ? null
+        : dateTimeFormat('d/M/y', solicitud.fecha);
+    final hora = solicitud.hora?.time == null
+        ? null
+        : dateTimeFormat('jm', solicitud.hora!.time);
     final coordenadas = solicitud.latitud != null && solicitud.longitud != null
         ? Coordenadas(solicitud.latitud!, solicitud.longitud!).formateadas
         : null;
@@ -150,11 +151,19 @@ class DetalleSolicitudDatosWidget extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 18),
-          _lineaDato(
-            context,
-            Icons.calendar_today_outlined,
-            fechaHora.isEmpty ? 'Fecha y hora sin especificar' : fechaHora,
+          TextoCopiable(
+            'Descripción',
+            style: tema.bodyMedium.copyWith(fontWeight: FontWeight.w600),
           ),
+          const SizedBox(height: 6),
+          TextoCopiable(
+            _valor(solicitud.solicitudDescripcion,
+                alternativa: 'Sin descripción'),
+            style: tema.bodyLarge,
+            softWrap: true,
+          ),
+          const SizedBox(height: 18),
+          _lineaFechaHora(context, fecha: fecha, hora: hora),
           const SizedBox(height: 12),
           _lineaDato(context, Icons.location_on_outlined, ubicacion),
           EnlaceMapaWidget(
@@ -366,6 +375,44 @@ class DetalleSolicitudDatosWidget extends StatelessWidget {
           ),
         ],
       );
+
+  Widget _lineaFechaHora(
+    BuildContext context, {
+    required String? fecha,
+    required String? hora,
+  }) {
+    if (fecha == null && hora == null) {
+      return _lineaDato(
+        context,
+        Icons.calendar_today_outlined,
+        'Fecha y hora sin especificar',
+      );
+    }
+
+    final estilo = Theme.of(context).textTheme.bodyLarge;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Icon(Icons.calendar_today_outlined,
+            size: 22, color: Color(0xFF0B6244)),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Wrap(
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 6,
+            children: [
+              if (fecha != null)
+                TextoCopiable(fecha, style: estilo, softWrap: true),
+              if (fecha != null && hora != null)
+                Text('·', style: estilo),
+              if (hora != null)
+                TextoCopiable(hora, style: estilo, softWrap: true),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   static String _valor(String? text, {required String alternativa}) {
     final value = text?.trim();
