@@ -57,11 +57,13 @@ class SolicitudesFilterBar extends StatelessWidget {
     this.fe,
     this.origen,
     this.marcador,
+    this.asignacion,
     this.onPagoChanged,
     this.onFacturacionChanged,
     this.onFeChanged,
     this.onOrigenChanged,
     this.onMarcadorChanged,
+    this.onAsignacionChanged,
   });
 
   final List<String> estadoOptions;
@@ -86,11 +88,13 @@ class SolicitudesFilterBar extends StatelessWidget {
   final String? fe;
   final String? origen;
   final String? marcador;
+  final String? asignacion;
   final ValueChanged<String?>? onPagoChanged;
   final ValueChanged<String?>? onFacturacionChanged;
   final ValueChanged<String?>? onFeChanged;
   final ValueChanged<String?>? onOrigenChanged;
   final ValueChanged<String?>? onMarcadorChanged;
+  final ValueChanged<String?>? onAsignacionChanged;
 
   static const _pagoLabels = {'pagado': 'Recibido', 'pendiente': 'Pendiente'};
   static const _facturacionLabels = {
@@ -98,6 +102,10 @@ class SolicitudesFilterBar extends StatelessWidget {
     'sin_facturar': 'Sin facturar',
   };
   static const _feLabels = {'si': 'Sí', 'no': 'No'};
+  static const _asignacionLabels = {
+    'asignado': 'Asignado',
+    'sin_asignar': 'Sin asignar',
+  };
   static const _origenLabels = {
     'app': 'App',
     'externo': 'Externo',
@@ -161,23 +169,16 @@ class SolicitudesFilterBar extends StatelessWidget {
         final columns =
             size.maxWidth >= 1000 ? 4 : (size.maxWidth >= 600 ? 2 : 1);
         final fieldWidth = (size.maxWidth - (columns - 1) * 16) / columns;
-        final extraColumns =
-            size.maxWidth >= 1000 && onMarcadorChanged != null ? 5 : columns;
-        final extraFieldWidth =
-            (size.maxWidth - (extraColumns - 1) * 16) / extraColumns;
         Widget extra(String title, Map<String, String> options, String? value,
                 ValueChanged<String?>? onChanged, String allLabel) =>
-            SizedBox(
-              width: extraFieldWidth,
-              child: _buildDropdown(context,
-                  title: title,
-                  options: options.keys.toList(),
-                  optionLabels: options,
-                  selected: value,
-                  onChanged: onChanged ?? (_) {},
-                  bodyStyle: bodyStyle,
-                  allLabel: allLabel),
-            );
+            _buildDropdown(context,
+                title: title,
+                options: options.keys.toList(),
+                optionLabels: options,
+                selected: value,
+                onChanged: onChanged ?? (_) {},
+                bodyStyle: bodyStyle,
+                allLabel: allLabel);
         final toggle = OutlinedButton(
           onPressed: onMostrarMas,
           style: OutlinedButton.styleFrom(
@@ -196,6 +197,19 @@ class SolicitudesFilterBar extends StatelessWidget {
           ]),
         );
         final mainFields = [estado(), servicio(), ciudad(), fecha()];
+        final advancedFields = [
+          extra('Pago', _pagoLabels, pago, onPagoChanged, 'Todos'),
+          extra('Facturación', _facturacionLabels, facturacion,
+              onFacturacionChanged, 'Todas'),
+          extra('FE', _feLabels, fe, onFeChanged, 'Todas'),
+          extra('Origen', _origenLabels, origen, onOrigenChanged, 'Todos'),
+          if (onAsignacionChanged != null)
+            extra('Asignación', _asignacionLabels, asignacion,
+                onAsignacionChanged, 'Todos'),
+          if (onMarcadorChanged != null)
+            extra('Marcador', opcionesFiltroMarcador, marcador,
+                onMarcadorChanged, 'Todos'),
+        ];
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -219,17 +233,19 @@ class SolicitudesFilterBar extends StatelessWidget {
               const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
                   child: Divider(height: 1)),
-              Wrap(spacing: 16, runSpacing: 16, children: [
-                extra('Pago', _pagoLabels, pago, onPagoChanged, 'Todos'),
-                extra('Facturación', _facturacionLabels, facturacion,
-                    onFacturacionChanged, 'Todas'),
-                extra('FE', _feLabels, fe, onFeChanged, 'Todas'),
-                extra(
-                    'Origen', _origenLabels, origen, onOrigenChanged, 'Todos'),
-                if (onMarcadorChanged != null)
-                  extra('Marcador', opcionesFiltroMarcador, marcador,
-                      onMarcadorChanged, 'Todos'),
-              ]),
+              if (size.maxWidth >= 1000)
+                Row(
+                  spacing: 16,
+                  children: [
+                    for (final control in advancedFields)
+                      Expanded(child: control),
+                  ],
+                )
+              else
+                Wrap(spacing: 16, runSpacing: 16, children: [
+                  for (final control in advancedFields)
+                    SizedBox(width: fieldWidth, child: control),
+                ]),
             ],
             _buildFiltrosActivos(bodyStyle),
           ],
@@ -275,6 +291,11 @@ class SolicitudesFilterBar extends StatelessWidget {
         'Origen',
         _origenLabels[origen],
         onOrigenChanged == null ? null : () => onOrigenChanged!(null),
+      ),
+      (
+        'Asignación',
+        _asignacionLabels[asignacion],
+        onAsignacionChanged == null ? null : () => onAsignacionChanged!(null),
       ),
       if (onMarcadorChanged != null)
         (

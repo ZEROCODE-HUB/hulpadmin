@@ -517,7 +517,7 @@ class _LoginWebWidgetState extends State<LoginWebWidget> {
     if (_model.userquery?.firstOrNull?.rol == 'administrador') {
       FFAppState().user = UserStruct(
         nombres: valueOrDefault<String>(
-          '${_model.userquery?.firstOrNull?.nombres} ${_model.userquery?.firstOrNull?.apellidos}',
+          (_model.userquery?.firstOrNull?.nombreVisible ?? ''),
           'Sin nombre',
         ),
         fotoUrl: _model.userquery?.firstOrNull?.fotoPerfilUrl,

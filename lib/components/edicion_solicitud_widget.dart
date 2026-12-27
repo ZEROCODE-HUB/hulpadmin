@@ -5,13 +5,15 @@ import 'notas_cliente_widget.dart';
 import 'solicitud_finanzas_form.dart';
 import 'solicitud_historial_widget.dart';
 import 'aviso_proveedor_anterior_dialog.dart';
+import 'aviso_cruce_asignacion.dart';
+import '/environment_values.dart';
 import '/components/hulp_modal_actions.dart';
 import '/components/hulp_numeric_input.dart';
 import '/web/solicitudes/menu_estado_solicitud.dart';
 import 'solicitud_responsive_fields.dart';
 import '/components/direcciones_cliente_selector.dart';
 import '/backend/api_requests/api_calls.dart';
-import 'editar_contacto_cliente_modal.dart';
+import 'editar_cliente_modal.dart';
 import '/backend/schema/structs/index.dart';
 import '/backend/supabase/supabase.dart';
 import '/backend/supabase/profesionales_query.dart';
@@ -54,7 +56,8 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
   String? _tipoAsignacionNuevo;
   bool _proveedorDescartadoPorTipo = false;
   late EdicionSolicitudModel _model;
-  final _contactosGuardados = <String, ContactoClienteEditado>{};
+  final _perfilesClientesGuardados =
+      <String, ({String telefono, String correo, String nombre})>{};
   final _finanzasKey = GlobalKey<SolicitudFinanzasFormState>();
   bool? _feHistorico;
   ({String id, double precio})? _servicioSeleccionado;
@@ -359,7 +362,7 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
           ticket: solicitud.ticket,
           facturado: solicitud.facturadoEn != null,
           requiereFe: solicitud.requiereFe == true,
-          estado: solicitud.estadoSolicitud,
+          estado: solicitud.estadoOperativo,
           onEstado: (anchorContext) async {
             await mostrarMenuEstadoSolicitud(
                 anchorContext: anchorContext,
@@ -367,6 +370,7 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                     color: Colors.transparent,
                     child: DropdownSolicitudEstadoWidget(
                         estadoActual: solicitud.estadoSolicitud ?? 'Sin estado',
+                        estadoVisible: solicitud.estadoOperativo,
                         index: 1,
                         solicitudId: solicitud.solicitudId!,
                         actionnavegacion: () async {
@@ -437,7 +441,8 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
 
   Widget _buildUsuarioField(
       BuildContext context, VwSolicitudesServiciosCompletaRow solicitud) {
-    final nombre = nombreClienteVisible(solicitud.clienteNombreCompleto);
+    final nombre = _perfilesClientesGuardados[solicitud.usuarioId]?.nombre ??
+        nombreClienteVisible(solicitud.clienteNombreCompleto);
     final controller = _model.nombreTextController1 ??= TextEditingController();
     if (controller.text != nombre) {
       controller.text = nombre;
@@ -458,10 +463,10 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
           )),
           const SizedBox(width: 8),
           IconButton.outlined(
-              tooltip: 'Editar contacto del cliente',
+              tooltip: 'Editar perfil del cliente',
               onPressed: solicitud.usuarioId == null
                   ? null
-                  : () => _editarContacto(solicitud),
+                  : () => _editarCliente(solicitud),
               style: IconButton.styleFrom(
                   foregroundColor: FlutterFlowTheme.of(context).primary,
                   shape: RoundedRectangleBorder(
@@ -475,23 +480,46 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
     );
   }
 
-  Future<void> _editarContacto(
+  Future<void> _editarCliente(
       VwSolicitudesServiciosCompletaRow solicitud) async {
     final usuarioId = solicitud.usuarioId;
     if (usuarioId == null || usuarioId.isEmpty) return;
-    final anterior = _contactosGuardados[usuarioId];
-    final result = await showMapSafeDialog<ContactoClienteEditado>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => EditarContactoClienteModal(
-          usuarioId: usuarioId,
-          nombreCliente: nombreClienteVisible(solicitud.clienteNombreCompleto),
-          telefono: anterior?.telefono ?? solicitud.clienteTelefono ?? '',
-          correo: anterior?.correo ?? solicitud.clienteCorreo ?? ''),
-    );
-    if (!mounted || result == null) return;
-    widget.onCambio?.call();
-    setState(() => _contactosGuardados[usuarioId] = result);
+    try {
+      final perfiles = await UsuariosTable()
+          .querySingleRow(queryFn: (q) => q.eq('id', usuarioId));
+      if (!mounted) return;
+      final perfil = perfiles.firstOrNull;
+      if (perfil == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Cliente no encontrado.')),
+        );
+        return;
+      }
+
+      final cambiado = await showMapSafeDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => EditarClienteModal(perfil: perfil),
+      );
+      if (!mounted || cambiado != true) return;
+
+      setState(() {
+        _perfilesClientesGuardados[usuarioId] = (
+          telefono: perfil.telefono ?? '',
+          correo: perfil.correoElectronico ?? '',
+          nombre: perfil.nombreVisible,
+        );
+      });
+      widget.onCambio?.call();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('No se pudo cargar el perfil del cliente.'),
+          ),
+        );
+      }
+    }
   }
 
   Future<List<VwProfesionalesCompletoRow>> _profesionalesActivosVerificados(
@@ -550,6 +578,10 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
       'en camino',
       'en proceso'
     }.contains(solicitud.estadoSolicitud);
+    final puedeQuitar = FFDevEnvironmentValues.currentEnvironment == 'Test' &&
+        const {'aceptadas', 'iniciadas'}.contains(solicitud.estadoSolicitud);
+    final fecha = _model.datePicked1 ?? solicitud.fecha;
+    final hora = _model.datePicked2 ?? solicitud.hora?.time;
 
     if (!SupaFlow.sprint4Habilitado) {
       return Column(
@@ -591,10 +623,11 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                     .where((opcion) =>
                         pendiente ||
                         opcion.key == tipoGuardado ||
+                        (puedeQuitar && opcion.key == 'abierta') ||
                         opcion.key == 'directa')
                     .toList(growable: false),
                 onChanged: puedeCambiar &&
-                        (pendiente || tipoGuardado != 'directa')
+                        (pendiente || puedeQuitar || tipoGuardado != 'directa')
                     ? (value) => safeSetState(() {
                           if (value == tipo) return;
                           _tipoAsignacionNuevo = value;
@@ -630,6 +663,22 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                   : _profesionalInactivo(
                       nombreVisible ?? 'Seleccionar profesional...',
                     ),
+              if (tipo == 'directa' &&
+                  fecha != null &&
+                  hora != null &&
+                  servicioId != null &&
+                  profesionalSeleccionado != null)
+                AvisoCruceAsignacion(
+                  profesionalId: profesionalSeleccionado,
+                  solicitudId: solicitud.solicitudId,
+                  horarios: [
+                    (
+                      fecha: fecha,
+                      hora: TimeOfDay.fromDateTime(hora),
+                      servicioId: servicioId
+                    ),
+                  ],
+                ),
             ],
           ),
         ),
@@ -724,8 +773,7 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
         }
 
         final profesionales = porProveedor(snapshot.data!).toList()
-          ..sort((a, b) => (a.nombreCompleto ?? a.nombres ?? '')
-              .compareTo(b.nombreCompleto ?? b.nombres ?? ''));
+          ..sort((a, b) => a.nombreVisible.compareTo(b.nombreVisible));
         return FutureBuilder<Set<String>>(
           future: _model.disponibilidadPorServicio.putIfAbsent(
             'sprint4:$ciudadId:$servicioId',
@@ -767,9 +815,7 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                 final id = profesional.profesionalId;
                 final nombre =
                     (id == profesionalAsignado ? nombreAsignado : null) ??
-                        profesional.nombreCompleto ??
-                        profesional.nombres ??
-                        '';
+                        profesional.nombreVisible;
                 if (!idsDisponibles.contains(id) && id == profesionalAsignado) {
                   return '$nombre (asignado · no disponible)';
                 }
@@ -812,7 +858,7 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
           return _buildLoadingField();
         }
         final profesionales = porProveedor(snapshot.data!).toList()
-          ..sort((a, b) => (a.nombres ?? '').compareTo(b.nombres ?? ''));
+          ..sort((a, b) => a.nombreVisible.compareTo(b.nombreVisible));
         return FutureBuilder<Set<String>>(
           future: _idsProfesionalesDisponibles(
             servicioId,
@@ -840,8 +886,7 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                   .map((profesional) => profesional.profesionalId!)
                   .toList(growable: false),
               labels: opciones
-                  .map((profesional) =>
-                      profesional.nombreCompleto ?? profesional.nombres ?? '')
+                  .map((profesional) => profesional.nombreVisible)
                   .toList(growable: false),
               selectedValue:
                   _model.profesionalNuevoValue ?? profesionalAsignado,
@@ -877,7 +922,8 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
               labels: servicios.map((s) => s.nombre ?? '').toList(),
               selectedValue: _model.servicioNuevoValue ?? solicitud.servicioId,
               onChanged: (value) {
-                if (value == (_model.servicioNuevoValue ?? solicitud.servicioId)) {
+                if (value ==
+                    (_model.servicioNuevoValue ?? solicitud.servicioId)) {
                   return;
                 }
                 final servicio =
@@ -889,7 +935,8 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                   _model.profesionalNuevoValue = null;
                   _servicioSeleccionado =
                       (id: servicio.id, precio: servicio.precio);
-                  _model.nombreTextController7?.text = servicio.precio.toString();
+                  _model.nombreTextController7?.text =
+                      servicio.precio.toString();
                 });
               },
               hint: 'Seleccionar servicio...',
@@ -1164,10 +1211,11 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                 context,
                 'Cliente',
                 Icons.person_outline,
-                nombreClienteVisible(solicitud.clienteNombreCompleto),
-                _contactosGuardados[solicitud.usuarioId]?.telefono ??
+                _perfilesClientesGuardados[solicitud.usuarioId]?.nombre ??
+                    nombreClienteVisible(solicitud.clienteNombreCompleto),
+                _perfilesClientesGuardados[solicitud.usuarioId]?.telefono ??
                     solicitud.clienteTelefono,
-                _contactosGuardados[solicitud.usuarioId]?.correo ??
+                _perfilesClientesGuardados[solicitud.usuarioId]?.correo ??
                     solicitud.clienteCorreo,
               );
               final profesional = _buildReadOnlyContext(
@@ -1861,6 +1909,9 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                                                     estadoActual:
                                                         columnVwSolicitudesServiciosCompletaRow!
                                                             .estadoSolicitud!,
+                                                    estadoVisible:
+                                                        columnVwSolicitudesServiciosCompletaRow
+                                                            .estadoOperativo,
                                                     index: 1,
                                                     solicitudId:
                                                         columnVwSolicitudesServiciosCompletaRow!
@@ -4195,7 +4246,7 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                                                     TextEditingController(
                                               text: valueOrDefault<String>(
                                                 columnVwSolicitudesServiciosCompletaRow
-                                                    ?.proveedorNombres,
+                                                    ?.proveedorNombreCompleto,
                                                 'Sin especificar',
                                               ),
                                             ),
@@ -4810,9 +4861,8 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                                                 porProveedor(snapshot.data!)
                                                     .toList()
                                                   ..sort((a, b) =>
-                                                      (a.nombres ?? '')
-                                                          .compareTo(
-                                                              b.nombres ?? ''));
+                                                      a.nombreVisible.compareTo(
+                                                          b.nombreVisible));
 
                                             return SearchableDropdown(
                                               values:
@@ -4824,15 +4874,12 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
                                                       .toList(),
                                               labels:
                                                   profesionalNuevoVwProfesionalesCompletoRowList
-                                                      .where(
-                                                          (p) =>
-                                                              (p.profesionalId ??
-                                                                      '')
-                                                                  .isNotEmpty)
+                                                      .where((p) =>
+                                                          (p.profesionalId ??
+                                                                  '')
+                                                              .isNotEmpty)
                                                       .map((p) =>
-                                                          p.nombreCompleto ??
-                                                          p.nombres ??
-                                                          '')
+                                                          p.nombreVisible)
                                                       .toList(),
                                               selectedValue:
                                                   _model.profesionalNuevoValue,

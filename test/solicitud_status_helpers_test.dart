@@ -6,7 +6,8 @@ void main() {
     expect(etiquetaEstadoSprint3('entrantes'), 'Pendiente');
     expect(etiquetaEstadoSprint3('aceptadas'), 'Aceptado');
     expect(etiquetaEstadoSprint3('iniciadas'), 'Aceptado');
-    expect(etiquetaEstadoSprint3('en camino'), 'Activo');
+    expect(etiquetaEstadoSprint3('confirmado'), 'Confirmado');
+    expect(etiquetaEstadoSprint3('en camino'), 'En camino');
     expect(etiquetaEstadoSprint3('en proceso'), 'En curso');
     expect(etiquetaEstadoSprint3('finalizadas'), 'Finalizado');
     expect(etiquetaEstadoSprint3('valor inesperado'), 'Estado desconocido');

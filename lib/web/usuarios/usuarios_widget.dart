@@ -23,7 +23,6 @@ import 'usuarios_loading_skeleton.dart';
 import 'dart:ui';
 import '/index.dart';
 import 'dart:async';
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '/components/hulp_input_decoration.dart';
@@ -657,14 +656,8 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                   child: TextFormField(
                                   controller: _model.textController,
                                   focusNode: _model.textFieldFocusNode,
-                                  onChanged: (_) => EasyDebounce.debounce(
-                                    '_model.textController',
-                                    Duration(milliseconds: 2000),
-                                    () async {
-                                      safeSetState(
-                                          () => _model.requestCompleter = null);
-                                      await _model.waitForRequestCompleted();
-                                    },
+                                  onChanged: (_) => safeSetState(
+                                    () => _model.requestCompleter = null,
                                   ),
                                   autofocus: false,
                                   obscureText: false,
@@ -810,7 +803,7 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                         'usuario',
                                       )
                                       .ilike(
-                                        'nombres',
+                                        'nombre_completo',
                                         '%${_model.textController.text}%',
                                       ),
                                 )))
@@ -991,6 +984,7 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                                   context)
                                                               .titleSmall
                                                               .override(
+                                                                fontSize: 16.0,
                                                                 font: GoogleFonts
                                                                     .interTight(
                                                                   fontWeight: FlutterFlowTheme.of(
@@ -1456,10 +1450,9 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                                   ),
                                                             ),
                                                             NombreClienteText(
-                                                              nombre: nombreClienteDePerfil(
-                                                                usersItem.nombres,
-                                                                usersItem.apellidos,
-                                                              ),
+                                                              nombre: nombreClienteVisible(
+                                                                  usersItem
+                                                                      .nombreVisible),
                                                               style: FlutterFlowTheme
                                                                       .of(context)
                                                                   .bodyMedium

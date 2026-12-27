@@ -111,7 +111,7 @@ List<Object?> _datosSolicitud(VwSolicitudesServiciosCompletaRow row) {
     data['ajuste_iva_valor'],
     historica ? row.precioAdicionales : row.materialesTotal,
     historica ? row.precioTotal : row.totalCliente,
-    etiquetaEstadoSprint3(row.estadoSolicitud),
+    etiquetaEstadoSprint3(row.estadoOperativo),
     data['pago_proveedor'],
     data['adelanto_proveedor'],
     data['saldo_transferir'],
@@ -328,7 +328,10 @@ class SolicitudesExcelRepository {
               _fechaExcel(horario, _FormatoExcel.hora)) {
         throw StateError(_seleccionDesactualizada);
       }
-      filas.add(fila);
+      filas.add(VwSolicitudesServiciosCompletaRow({
+        ...fila.data,
+        'estado_operativo': visible.estadoOperativo,
+      }));
     }
     return _guardar(
         'agenda_$fecha', solicitudesExcelXlsx(filas, agenda: seleccion));

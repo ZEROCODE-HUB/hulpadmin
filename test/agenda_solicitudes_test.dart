@@ -11,10 +11,14 @@ void main() {
     DateTime? inicio,
     DateTime? fin,
     bool perfilEnviado = false,
+    bool confirmada = false,
   }) =>
       FilaAgenda.fromJson({
         'solicitud_id': 'test',
         'estado_solicitud': estado,
+        'solicitud_origen': 'app',
+        'estado_operativo': confirmada && estado == 'entrantes' ? 'confirmado' : estado,
+        if (confirmada) 'confirmacion_en': cita.toIso8601String(),
         'profesional_id': proveedor,
         'agendada_en': cita.toIso8601String(),
         'perfil_enviado_en': perfilEnviado ? cita.toIso8601String() : null,
@@ -36,7 +40,13 @@ void main() {
   test('el reloj muestra falta de inicio solo si sigue operativo', () {
     final pendiente = fila('entrantes', proveedor: 'asignada');
     final despues = cita.add(const Duration(seconds: 1));
-    expect(pendiente.cumple(ContadorAgenda.sinProveedor, cita), isTrue);
+    expect(pendiente.cumple(ContadorAgenda.porConfirmar, cita), isTrue);
+    expect(pendiente.cumple(ContadorAgenda.sinProveedor, cita), isFalse);
+    final confirmada = fila('entrantes', proveedor: 'destinataria', confirmada: true);
+    expect(confirmada.cumple(ContadorAgenda.sinProveedor, cita), isTrue);
+    expect(confirmada.cumple(ContadorAgenda.porConfirmar, cita), isFalse);
+    expect(fila('aceptadas', proveedor: 'aceptó')
+        .cumple(ContadorAgenda.porConfirmar, cita), isTrue);
     expect(pendiente.cumple(ContadorAgenda.sinIniciar, cita), isFalse);
     expect(pendiente.cumple(ContadorAgenda.sinIniciar, despues), isTrue);
     expect(

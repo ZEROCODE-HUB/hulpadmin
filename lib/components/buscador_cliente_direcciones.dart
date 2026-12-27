@@ -47,9 +47,7 @@ class BuscadorClienteDireccionesState
   Widget build(BuildContext context) {
     final tema = FlutterFlowTheme.of(context);
     final cliente = widget.clienteSeleccionado;
-    final nombre = cliente == null
-        ? null
-        : '${cliente.nombres ?? ''} ${cliente.apellidos ?? ''}'.trim();
+    final nombre = cliente == null ? null : cliente.nombreVisible;
     return InkWell(
       key: const ValueKey('abrir_buscador_clientes'),
       borderRadius: BorderRadius.circular(8),
@@ -102,8 +100,7 @@ class _BuscadorState extends State<_ResultadosClienteDialog> {
   bool _hayMas = false;
   bool _agregando = false;
 
-  String _nombre(UsuariosRow c) =>
-      '${c.nombres ?? ''} ${c.apellidos ?? ''}'.trim();
+  String _nombre(UsuariosRow c) => c.nombreVisible;
   @override
   void initState() {
     super.initState();
@@ -222,7 +219,7 @@ class _BuscadorState extends State<_ResultadosClienteDialog> {
         nombreCliente: '',
         repository: _repo,
         quickAdd: widget.config.quickAdd ?? QuickAddClienteRepository(),
-        nombreInicial: esTelefono || texto.contains('@') ? '' : texto,
+        nombreCompletoInicial: esTelefono || texto.contains('@') ? '' : texto,
         telefonoInicial: esTelefono ? texto : '',
         ciudadInicial: widget.config.ciudadInicial,
       ),

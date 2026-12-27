@@ -68,18 +68,6 @@ class CrearProveedorModel extends FlutterFlowModel<CrearProveedorWidget> {
     return null;
   }
 
-  // State field(s) for apellido widget.
-  FocusNode? apellidoFocusNode;
-  TextEditingController? apellidoTextController;
-  String? Function(BuildContext, String?)? apellidoTextControllerValidator;
-  String? _apellidoTextControllerValidator(BuildContext context, String? val) {
-    if (val == null || val.isEmpty) {
-      return 'Ingresa el los apellidos';
-    }
-
-    return null;
-  }
-
   // State field(s) for ciudad widget.
   String? ciudadValue;
   FormFieldController<String>? ciudadValueController;
@@ -141,7 +129,8 @@ class CrearProveedorModel extends FlutterFlowModel<CrearProveedorWidget> {
     if (val == null || val.isEmpty) {
       return 'Ingresa el número de cuenta';
     }
-    return HulpNumericInput.validateInteger(val, fieldName: 'el número de cuenta');
+    return HulpNumericInput.validateInteger(val,
+        fieldName: 'el número de cuenta');
   }
 
   // State field(s) for rutnit widget.
@@ -225,7 +214,6 @@ class CrearProveedorModel extends FlutterFlowModel<CrearProveedorWidget> {
   @override
   void initState(BuildContext context) {
     nombreTextControllerValidator = _nombreTextControllerValidator;
-    apellidoTextControllerValidator = _apellidoTextControllerValidator;
     direccionTextControllerValidator = _direccionTextControllerValidator;
     numerodocumentoTextControllerValidator =
         _numerodocumentoTextControllerValidator;
@@ -244,9 +232,6 @@ class CrearProveedorModel extends FlutterFlowModel<CrearProveedorWidget> {
   void dispose() {
     nombreFocusNode?.dispose();
     nombreTextController?.dispose();
-
-    apellidoFocusNode?.dispose();
-    apellidoTextController?.dispose();
 
     direccionFocusNode?.dispose();
     direccionTextController?.dispose();

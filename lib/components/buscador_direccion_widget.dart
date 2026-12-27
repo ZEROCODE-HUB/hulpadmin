@@ -34,10 +34,10 @@ class BuscadorDireccionWidget extends StatefulWidget {
 
 class _BuscadorDireccionWidgetState extends State<BuscadorDireccionWidget> {
   late final TextEditingController _controlador;
-  Timer? _espera;
   List<SugerenciaLugar> _sugerencias = const [];
   bool _buscando = false;
   bool _resolviendo = false;
+  int _versionBusqueda = 0;
 
   @override
   void initState() {
@@ -47,27 +47,27 @@ class _BuscadorDireccionWidgetState extends State<BuscadorDireccionWidget> {
 
   @override
   void dispose() {
-    _espera?.cancel();
     _controlador.dispose();
     super.dispose();
   }
 
   void _alEscribir(String texto) {
-    // Cada pulsación no puede ser una llamada: Google cobra por sesión, pero
-    // la latencia y la cuota sí se notan. 350 ms es el punto donde deja de
-    // sentirse lento sin disparar una petición por letra.
-    _espera?.cancel();
-    _espera = Timer(const Duration(milliseconds: 350), () => _buscar(texto));
-  }
-
-  Future<void> _buscar(String texto) async {
+    final version = ++_versionBusqueda;
     if (texto.trim().length < 3) {
-      if (mounted) setState(() => _sugerencias = const []);
+      setState(() {
+        _sugerencias = const [];
+        _buscando = false;
+      });
       return;
     }
+    unawaited(_buscar(texto, version));
+  }
+
+  Future<void> _buscar(String texto, int version) async {
+    if (!mounted) return;
     setState(() => _buscando = true);
     final resultado = await widget.servicio.sugerencias(texto);
-    if (!mounted) return;
+    if (!mounted || version != _versionBusqueda) return;
     setState(() {
       _sugerencias = resultado;
       _buscando = false;
@@ -75,7 +75,9 @@ class _BuscadorDireccionWidgetState extends State<BuscadorDireccionWidget> {
   }
 
   Future<void> _elegir(SugerenciaLugar s) async {
+    _versionBusqueda++;
     setState(() {
+      _buscando = false;
       _resolviendo = true;
       _sugerencias = const [];
     });

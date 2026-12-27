@@ -122,16 +122,7 @@ int stringToIngete(String texto) {
 }
 
 List<String> getFullNames(List<UsuariosRow> usuarios) {
-  if (usuarios.isEmpty) return [];
-
-  // Generar lista de nombres completos manteniendo el orden original
-  final nombresCompletos = usuarios.map((UsuariosRow user) {
-    final nombre = user.nombres ?? '';
-    final apellido = user.apellidos ?? '';
-    return '$nombre $apellido'.trim();
-  }).toList();
-
-  return nombresCompletos;
+  return usuarios.map((usuario) => usuario.nombreVisible).toList();
 }
 
 List<String> getIdsOrderedByName(List<UsuariosRow> usuarios) {

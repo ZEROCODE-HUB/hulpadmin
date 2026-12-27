@@ -25,13 +25,11 @@ class AltaPrueba extends QuickAddClienteRepository {
   Completer<ResultadoQuickAdd>? pendiente;
   final requests = <String>[];
   Map<String, dynamic>? direccion;
-  String? nombre;
-  String? apellido;
+  String? nombreCompleto;
   String? telefono;
   final cliente = UsuariosRow({
     'id': 'nuevo',
-    'nombres': 'Paola Andrea',
-    'apellidos': 'Ochoa',
+    'nombre_completo': 'Paola Andrea Ochoa',
     'rol': 'usuario',
     'telefono': '3001234567',
     'correo_electronico': null
@@ -49,14 +47,12 @@ class AltaPrueba extends QuickAddClienteRepository {
   @override
   Future<ResultadoQuickAdd> crear(
       {required String requestId,
-      required String nombre,
-      required String apellido,
+      required String nombreCompleto,
       required String telefono,
       required Map<String, dynamic> direccion}) async {
     llamadas++;
     requests.add(requestId);
-    this.nombre = nombre;
-    this.apellido = apellido;
+    this.nombreCompleto = nombreCompleto;
     this.telefono = telefono;
     this.direccion = direccion;
     if (fallar) {
@@ -90,11 +86,11 @@ void main() {
       of: find.byWidgetPredicate(
           (w) => w is TextField && w.decoration?.hintText == hint),
       matching: find.byType(TextFormField));
-  Future<void> completar(WidgetTester t) async {
-    await t.ensureVisible(campo('Nombre del cliente'));
-    await t.enterText(campo('Nombre del cliente'), 'Paola Andrea');
-    await t.ensureVisible(campo('Apellido del cliente'));
-    await t.enterText(campo('Apellido del cliente'), 'Ochoa');
+  final campoNombre = campo('Nombre completo del cliente');
+  Future<void> completar(WidgetTester t,
+      {String nombreCompleto = 'Paola Andrea Ochoa'}) async {
+    await t.ensureVisible(campoNombre);
+    await t.enterText(campoNombre, nombreCompleto);
     await t.enterText(campo('300 123 4567'), '3001234567');
     await t.ensureVisible(campo('Calle y número'));
     await t.enterText(campo('Calle y número'), 'Calle 1 #2');
@@ -109,28 +105,33 @@ void main() {
   testWidgets('valida mínimos y no exige correo ni documento', (t) async {
     final r = AltaPrueba();
     await abrir(t, r);
+    expect(t.widget<TextFormField>(campoNombre).controller?.text,
+        'Paola Andrea Ochoa');
     expect(find.text('Correo electrónico'), findsNothing);
+    expect(find.text('Apellido *'), findsNothing);
+    await t.enterText(campoNombre, ' ');
     await t.tap(guardar);
     await t.pumpAndSettle();
     expect(r.llamadas, 0);
-    expect(find.text('Escribe el apellido'), findsOneWidget);
+    expect(find.text('Ingresa el nombre completo'), findsOneWidget);
     expect(find.text('Ingresa un celular colombiano de 10 dígitos'),
         findsOneWidget);
     await completar(t);
     await t.tap(guardar);
     await t.pumpAndSettle();
     expect(r.llamadas, 1);
-    expect(r.nombre, 'Paola Andrea');
-    expect(r.apellido, 'Ochoa');
+    expect(r.nombreCompleto, 'Paola Andrea Ochoa');
     expect(r.direccion?['ciudad_id'], 'cali');
   });
   testWidgets('selecciona cliente nuevo y dirección cerrando ambos modales',
       (t) async {
+    final r = AltaPrueba();
     SeleccionClienteDireccion? elegido;
-    await abrir(t, AltaPrueba(), elegir: (v) => elegido = v);
-    await completar(t);
+    await abrir(t, r, elegir: (v) => elegido = v);
+    await completar(t, nombreCompleto: 'Sol');
     await t.tap(guardar);
     await t.pumpAndSettle();
+    expect(r.nombreCompleto, 'Sol');
     expect(elegido?.cliente.id, 'nuevo');
     expect(elegido?.direccion?.id, 'dir');
     expect(find.byType(Dialog), findsNothing);

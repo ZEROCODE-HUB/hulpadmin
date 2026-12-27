@@ -30,8 +30,7 @@ void main() {
   }
 
   Future<void> datos(WidgetTester t) async {
-    await llenar(t, 'Nombres *', 'Messi');
-    await llenar(t, 'Apellidos *', 'Chavez');
+    await llenar(t, 'Nombre completo *', 'Messi Chavez');
     await elegir(t, 'Seleccionar...', 'Pasaporte');
     await llenar(t, 'Número de documento *', '12345');
     await elegir(t, 'Seleccionar...', '+57');
@@ -145,7 +144,7 @@ void main() {
                     builder: (_) => CrearUsuarioWidget(
                       repository: Repo(),
                       mapaBuilder: (_) => const SizedBox(height: 100),
-                  crearIdentidad: (_, __) async {
+                      crearIdentidad: (_, __) async {
                         identidades++;
                         return 'cliente';
                       },

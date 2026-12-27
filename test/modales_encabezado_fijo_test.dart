@@ -38,6 +38,7 @@ import 'package:hulp_admin/components/ver_servicio_widget.dart';
 import 'package:hulp_admin/components/finalizar_servicio2_widget.dart';
 import 'package:hulp_admin/components/recibo_widget.dart';
 import 'package:hulp_admin/web/categorias/categorias_widget.dart';
+import 'package:hulp_admin/web/detalle_proveedor/detalle_proveedor_widget.dart';
 import 'package:hulp_admin/web/servicios/servicios_widget.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
@@ -94,6 +95,7 @@ void main() {
   var permitirEdicionCategoria = false;
   Map<String, Object?> resumenFinalizacion = {};
   var cierres = 0;
+  final firmasDocumentos = <String>[];
   setUpAll(() async {
     final config =
         jsonDecode(await File('.dart_tool/package_config.json').readAsString())
@@ -113,6 +115,53 @@ void main() {
       anonKey: 'test-key',
       debug: false,
       httpClient: MockClient((request) async {
+        if (request.url.path.endsWith('/rpc/consultar_registro_proveedor_v2')) {
+          if (jsonDecode(request.body)['p_proveedor'] == 'usuario-anterior') {
+            return http.Response('null', 200,
+                request: request, headers: {'content-type': 'application/json'});
+          }
+          return http.Response(
+            jsonEncode({
+              'envio': 'envio-qa',
+              'fecha_nacimiento': '1994-07-28',
+              'fecha_expedicion': '2018-03-15',
+              'emergencia_nombre': 'Contacto QA',
+              'emergencia_parentesco': 'Hermana / hermano',
+              'emergencia_telefono': '3001230000',
+              'cuenta_id': 'cuenta-qa',
+              'cuenta_propia': false,
+              'relacion_titular': 'Hermano(a)',
+              'eps': 'EPS QA',
+              'arl': 'ARL QA',
+              'pension': 'Pensión QA',
+              'documentos': {
+                'cedula_frente': 'qa/cedula_frente.png',
+                'cedula_reverso': 'qa/cedula_reverso.png',
+                'certificado_bancario': 'qa/certificado_bancario.png',
+                'cedula_titular': 'qa/cedula_titular.png',
+                'contrato_firmado': 'qa/contrato_firmado.png',
+              },
+              'autorizaciones': {
+                'terminos_condiciones': {
+                  'version': '1',
+                  'aceptada_en': '2026-12-20T14:38:08.852983Z',
+                },
+              },
+            }),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (request.url.path.startsWith('/storage/v1/object/sign/')) {
+          firmasDocumentos.add(request.url.path);
+          return http.Response(
+            jsonEncode({'signedURL': '/object/sign/qa/documento?token=qa'}),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }
         if (request.url.path.endsWith('/functions/v1/solicitudes-finanzas')) {
           final accion = (jsonDecode(request.body) as Map)['accion'];
           if (accion == 'resumen_finalizacion_admin') {
@@ -140,6 +189,32 @@ void main() {
           return http.Response('', 204, request: request);
         }
         expect(request.method, 'GET'); // Abrir/cerrar nunca escribe datos.
+        final filtros = request.url.queryParameters;
+        if (request.url.path.endsWith('/usuarios') &&
+            filtros['id'] == 'eq.usuario-anterior') {
+          return http.Response(
+            jsonEncode([
+              {
+                'id': 'usuario-anterior',
+                'id_usuario': 2,
+                'rol': 'proveedor',
+                'nombre_completo': 'Proveedor de Admin',
+                'verificado': 'verificado',
+                'cedula': 'https://modales.test/archivos/cedula.pdf',
+                'cuenta_bancaria': 'cuentas/soporte.pdf',
+                'contrato': 'contratos/contrato.pdf',
+              }
+            ]),
+            200,
+            request: request,
+            headers: {'content-type': 'application/json'},
+          );
+        }
+        if (filtros['proveedor_id'] == 'eq.usuario-anterior' ||
+            filtros['usuario_id'] == 'eq.usuario-anterior') {
+          return http.Response('[]', 200,
+              request: request, headers: {'content-type': 'application/json'});
+        }
         final tabla = request.url.pathSegments.last;
         final rows = <String, List<Map<String, dynamic>>>{
           'solicitudes_servicio': [
@@ -165,10 +240,80 @@ void main() {
             {
               'id': 'usuario-1',
               'id_usuario': 1,
-              'nombres': 'Nombre',
-              'apellidos': 'Apellido'
+              'nombres': 'Hulp QA',
+              'apellidos': 'Registro',
+              'foto_perfil_url': 'https://imagenes.test/proveedor.png',
+              'redes_sociales': [
+                'https://instagram.com/hulp.qa',
+                'https://facebook.com/hulp.qa',
+              ],
             }
           ],
+          'certificaciones': [
+            {
+              'id': 'certificacion-qa',
+              'usuario_id': 'usuario-1',
+              'titulo': 'Certificación QA de prueba',
+              'entidad_certificadora': 'Entidad QA',
+              'documento_url': 'certificaciones/qa/certificacion.png',
+            },
+          ],
+          'hojas_vida_proveedor': [
+            {'ruta': 'qa/hoja_de_vida.pdf'},
+          ],
+          'cuentas_bancarias': [
+            {
+              'id': 'cuenta-qa',
+              'usuario_id': 'usuario-1',
+              'entidad_bancaria': 'Banco QA',
+              'tipo_cuenta': 'Ahorros',
+              'numero_cuenta': '0000000001',
+              'nombre_titular': 'Titular QA',
+            },
+          ],
+          'profesional_servicios': [
+            {'usuario_id': 'usuario-1', 'servicio_id': 'servicio-qa'},
+            {'usuario_id': 'usuario-1', 'servicio_id': 'servicio-qa-2'},
+            {'usuario_id': 'usuario-1', 'servicio_id': 'servicio-qa-3'},
+          ],
+          if (tabla == 'categorias' &&
+              (request.url.queryParameters['select'] ?? '')
+                  .contains('subcategorias:subcategorias'))
+            tabla: [
+              {
+                'id': 'categoria-qa',
+                'nombre': 'Categoría QA',
+                'subcategorias': [
+                  {
+                    'id': 'subcategoria-qa',
+                    'nombre': 'Subcategoría QA',
+                    'servicios': [
+                      {
+                        'id': 'servicio-qa',
+                        'nombre': 'Servicio ofrecido QA',
+                        'subcategoria_id': 'subcategoria-qa',
+                      },
+                      {
+                        'id': 'servicio-qa-2',
+                        'nombre': 'Servicio QA 2',
+                        'subcategoria_id': 'subcategoria-qa',
+                      },
+                    ],
+                  },
+                  {
+                    'id': 'subcategoria-qa-2',
+                    'nombre': 'Subcategoría QA 2',
+                    'servicios': [
+                      {
+                        'id': 'servicio-qa-3',
+                        'nombre': 'Servicio QA 3',
+                        'subcategoria_id': 'subcategoria-qa-2',
+                      },
+                    ],
+                  },
+                ],
+              },
+            ],
           if (tabla == 'servicios' || tabla == 'vw_resumen_servicios')
             tabla: [
               {
@@ -218,6 +363,7 @@ void main() {
   });
   tearDownAll(() => Supabase.instance.dispose());
   setUp(() {
+    firmasDocumentos.clear();
     resumenFinalizacion = {
       'forma_pago': 'app',
       'pagado': false,
@@ -259,6 +405,133 @@ void main() {
             Future.value(ImageInfo(image: image!.clone()))));
     image!.dispose();
   }
+
+  testWidgets('ficha de proveedor muestra el registro y abre archivos privados',
+      (tester) async {
+    tester.view.physicalSize = const Size(1600, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: FFAppState(),
+      child: const MaterialApp(
+        home: DetalleProveedorWidget(proveedorId: 'usuario-1'),
+      ),
+    ));
+    await esperar(tester);
+
+    for (final texto in [
+      '28/07/1994',
+      '15/03/2018',
+      'Contacto QA',
+      'Hermana / hermano',
+      '3001230000',
+      'Titular QA',
+      'Hermano(a)',
+      'Banco QA',
+      'EPS QA',
+      'ARL QA',
+      'Pensión QA',
+      '20/12/2026 09:38 · Versión 1',
+    ]) {
+      expect(find.text(texto), findsOneWidget, reason: texto);
+    }
+    expect(find.text('0/3 cargados'), findsNothing);
+    final documentos = <String, String>{
+      'Hoja de vida': 'hojas-de-vida/qa/hoja_de_vida.pdf',
+      'Frente de la cédula': 'registro-proveedores/qa/cedula_frente.png',
+      'Reverso de la cédula': 'registro-proveedores/qa/cedula_reverso.png',
+      'Certificado bancario':
+          'registro-proveedores/qa/certificado_bancario.png',
+      'Cédula del titular': 'registro-proveedores/qa/cedula_titular.png',
+      'Contrato firmado': 'registro-proveedores/qa/contrato_firmado.png',
+    };
+
+    await tester.tap(find.text('Documentos'));
+    await esperar(tester);
+    expect(
+        find.text('Certificación QA de prueba · Entidad QA'), findsOneWidget);
+    for (final archivo in documentos.entries) {
+      final fila = find
+          .ancestor(of: find.text(archivo.key), matching: find.byType(Row))
+          .first;
+      final abrir = find.descendant(of: fila, matching: find.text('Abrir'));
+      await tester.ensureVisible(abrir);
+      await tester.tap(abrir);
+      await esperar(tester);
+      expect(firmasDocumentos.last, '/storage/v1/object/sign/${archivo.value}');
+      expect(find.text('Abrir archivo'), findsOneWidget);
+      await tester.tap(find.text('Cerrar'));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Gestionar documentos y certificaciones'));
+    await esperar(tester);
+    final gestionTalento = find.byType(Dialog).last;
+    for (final titulo in documentos.keys) {
+      expect(find.descendant(of: gestionTalento, matching: find.text(titulo)),
+          findsOneWidget, reason: titulo);
+    }
+    final certificado = find
+        .ancestor(
+          of: find.descendant(
+              of: gestionTalento, matching: find.text('Certificado bancario')),
+          matching: find.byType(Row),
+        )
+        .first;
+    final abrirCertificado =
+        find.descendant(of: certificado, matching: find.text('Abrir'));
+    await tester.ensureVisible(abrirCertificado);
+    await tester.tap(abrirCertificado);
+    await esperar(tester);
+    expect(firmasDocumentos.last,
+        '/storage/v1/object/sign/registro-proveedores/qa/certificado_bancario.png');
+    expect(find.text('Abrir archivo'), findsOneWidget);
+    await tester.tap(
+        find.descendant(of: find.byType(AlertDialog), matching: find.text('Cerrar')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(
+        of: gestionTalento, matching: find.text('Cerrar')));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Servicios y referencias'));
+    await tester.tap(find.text('Servicios y referencias'));
+    await esperar(tester);
+    expect(find.text('Referencias'), findsOneWidget);
+    await tester.ensureVisible(find.text('Historial'));
+    await tester.tap(find.text('Historial'));
+    await esperar(tester);
+    expect(find.text('Historial de servicios'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('gestión de documentos conserva los adjuntos del alta de Admin',
+      (tester) async {
+    tester.view.physicalSize = const Size(1600, 1100);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: FFAppState(),
+      child: const MaterialApp(
+        home: DetalleProveedorWidget(proveedorId: 'usuario-anterior'),
+      ),
+    ));
+    await esperar(tester);
+    await tester.tap(find.text('Documentos'));
+    await esperar(tester);
+    await tester.tap(find.text('Gestionar documentos y certificaciones'));
+    await esperar(tester);
+    final gestion = find.byType(Dialog).last;
+    for (final titulo in ['Cédula', 'Cuenta bancaria', 'Contrato']) {
+      expect(find.descendant(of: gestion, matching: find.text(titulo)),
+          findsOneWidget);
+    }
+    expect(find.descendant(of: gestion, matching: find.text('Reemplazar')),
+        findsNWidgets(3));
+    expect(find.descendant(of: gestion, matching: find.text('Abrir')),
+        findsNWidgets(3));
+    expect(find.descendant(of: gestion, matching: find.text('Frente de la cédula')),
+        findsNothing);
+  });
 
   final categoria = VwResumenCategoriasRow({
     'id': 'cat-1',
@@ -402,7 +675,10 @@ void main() {
   for (final caso in {...casos, ...cierresSimples}.entries) {
     testWidgets('${caso.key}: cierre fijo y accesible al desplazar',
         (tester) async {
-      tester.view.physicalSize = const Size(1000, 600);
+      final esInformacionProveedor = caso.key == 'información proveedor';
+      tester.view.physicalSize = esInformacionProveedor
+          ? const Size(1600, 900)
+          : const Size(1000, 600);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
@@ -413,6 +689,7 @@ void main() {
       });
       for (final url in [
         'https://imagenes.test/modal.png',
+        if (esInformacionProveedor) 'https://imagenes.test/proveedor.png',
         'https://cdn.pixabay.com/photo/2015/10/05/22/37/blank-profile-picture-973460_1280.png',
         'https://storage.googleapis.com/flutterflow-io-6f20.appspot.com/projects/hulp-web-92cm9v/assets/g9fip9i3wzih/plomeria.png'
       ]) {
@@ -441,6 +718,48 @@ void main() {
       await esperar(tester);
       final cierre = find.byTooltip('Cerrar').first;
       final detalleConTabs = caso.key == 'detalle solicitud';
+      if (esInformacionProveedor) {
+        expect(tester.takeException(), isNull);
+        final foto = find.byWidgetPredicate(
+          (widget) =>
+              widget is RawImage &&
+              widget.image != null &&
+              widget.fit == BoxFit.cover,
+        );
+        expect(foto, findsOneWidget);
+        final perfil = tester
+            .getRect(find.byKey(const ValueKey('fondo-perfil-proveedor')));
+        final detalle = tester
+            .getRect(find.byKey(const ValueKey('detalle-superior-proveedor')));
+        expect(perfil.top, closeTo(detalle.top, 0.01));
+        expect(perfil.bottom, closeTo(detalle.bottom, 0.01));
+        expect(perfil.right, lessThan(detalle.left));
+        expect(find.text('Servicios ofrecidos'), findsOneWidget);
+        expect(find.text('Servicio ofrecido QA'), findsOneWidget);
+        final servicio1 = tester.getCenter(find.text('Servicio ofrecido QA'));
+        final servicio2 = tester.getCenter(find.text('Servicio QA 2'));
+        final servicio3 = tester.getCenter(find.text('Servicio QA 3'));
+        expect(servicio2.dy, closeTo(servicio1.dy, 0.01));
+        expect(servicio2.dx, greaterThan(servicio1.dx));
+        expect(servicio3.dy, closeTo(servicio1.dy, 0.01));
+        expect(servicio3.dx, greaterThan(servicio2.dx));
+        expect(find.text('https://instagram.com/hulp.qa'), findsOneWidget);
+        expect(find.text('https://facebook.com/hulp.qa'), findsOneWidget);
+        expect(find.text('Certificación QA de prueba · Entidad QA'),
+            findsOneWidget);
+        expect(find.textContaining('Términos y condiciones'), findsOneWidget);
+        expect(find.textContaining('20/12/2026 09:38'), findsOneWidget);
+        expect(find.byType(ModalConEncabezadoFijo), findsOneWidget);
+        tester.view.physicalSize = const Size(800, 600);
+        await tester.pump();
+        expect(
+            find.byKey(const ValueKey('fondo-perfil-proveedor')), findsNothing);
+        expect(find.text('Datos bancarios'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        return;
+      }
       if (!cierresSimples.containsKey(caso.key) && !detalleConTabs) {
         expect(find.byType(ModalConEncabezadoFijo), findsOneWidget);
       }

@@ -18,7 +18,6 @@ import '/web/shared/admin_page_spacing.dart';
 import 'dart:ui';
 import '/index.dart';
 import 'dart:async';
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/material.dart';
 import '/components/hulp_input_decoration.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -375,18 +374,9 @@ class _SolicitudesRechazadasWidgetState
                                                       _model.textController,
                                                   focusNode:
                                                       _model.textFieldFocusNode,
-                                                  onChanged: (_) =>
-                                                      EasyDebounce.debounce(
-                                                    '_model.textController',
-                                                    Duration(
-                                                        milliseconds: 2000),
-                                                    () async {
-                                                      safeSetState(() => _model
-                                                              .requestCompleter =
-                                                          null);
-                                                      await _model
-                                                          .waitForRequestCompleted();
-                                                    },
+                                                  onChanged: (_) => safeSetState(
+                                                    () => _model
+                                                        .requestCompleter = null,
                                                   ),
                                                   autofocus: false,
                                                   obscureText: false,
@@ -1703,6 +1693,7 @@ class _SolicitudesRechazadasWidgetState
                                                                               AceptarProveedorWidget(
                                                                             idproveedor:
                                                                                 proveedoresDatosItem.profesionalId!,
+                                                                            nombreProveedor: proveedoresDatosItem.nombreCompleto,
                                                                             onGuardado: _actualizarRechazadas,
                                                                           ),
                                                                         ),

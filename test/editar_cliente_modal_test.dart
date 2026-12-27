@@ -72,7 +72,7 @@ void main() {
     'ciudad': 'Cali'
   });
   Future<void> montar(WidgetTester tester, Repo repo,
-      {Future<void> Function(String, String, String, String)? guardar}) async {
+      {Future<void> Function(String, String, String)? guardar}) async {
     tester.view.physicalSize = const Size(1200, 1000);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -93,13 +93,12 @@ void main() {
       (tester) async {
     final repo = Repo();
     var llamadas = 0;
-    await montar(tester, repo, guardar: (t, c, nombres, apellidos) async {
+    await montar(tester, repo, guardar: (t, c, nombreCompleto) async {
       llamadas++;
       expect(t, '456');
-      expect(nombres, 'Messi');
-      expect(apellidos, 'Chavez');
+      expect(nombreCompleto, 'Messi Chavez');
     });
-    await tester.enterText(find.byType(TextFormField).at(2), '456');
+    await tester.enterText(find.byType(TextFormField).at(1), '456');
     await tester.pumpAndSettle();
     await tester.tap(find.text('Direcciones (2)'));
     await tester.pumpAndSettle();
@@ -112,21 +111,21 @@ void main() {
     expect(repo.ultimo, isNull);
     expect(find.byType(EditarClienteModal), findsNothing);
   });
-  testWidgets('permite editar nombres y apellidos del cliente', (tester) async {
-    String? nombresGuardados, apellidosGuardados;
-    await montar(tester, Repo(), guardar: (telefono, correo, nombres, apellidos) async {
-      nombresGuardados = nombres;
-      apellidosGuardados = apellidos;
+  testWidgets('guarda el nombre completo sin separar sus palabras',
+      (tester) async {
+    String? nombreGuardado;
+    await montar(tester, Repo(),
+        guardar: (telefono, correo, nombreCompleto) async {
+      nombreGuardado = nombreCompleto;
       expect(telefono, '123');
       expect(correo, 'm@test.co');
     });
-    expect(find.text('Messi'), findsWidgets);
-    await tester.enterText(find.byType(TextFormField).at(0), 'Lionel Andrés');
-    await tester.enterText(find.byType(TextFormField).at(1), 'Messi Cuccittini');
+    expect(find.text('Messi Chavez'), findsWidgets);
+    await tester.enterText(
+        find.byType(TextFormField).first, ' Lionel  Andrés Messi Cuccittini ');
     await tester.tap(find.text('Guardar cambios'));
     await tester.pumpAndSettle();
-    expect(nombresGuardados, 'Lionel Andrés');
-    expect(apellidosGuardados, 'Messi Cuccittini');
+    expect(nombreGuardado, 'Lionel Andrés Messi Cuccittini');
   });
   testWidgets('edita una dirección sin perder coordenadas y permite archivarla',
       (tester) async {

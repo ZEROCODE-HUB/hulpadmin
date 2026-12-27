@@ -429,7 +429,10 @@ class _CrearProveedorState extends State<CrearProveedor> {
   }
 
   Widget _buildReadOnlyServices() {
-    final groups = <Widget>[];
+    final groups = <({
+      Categoria categoria,
+      List<MapEntry<Subcategoria, List<Servicio>>> subcategorias,
+    })>[];
     for (final categoria in categorias) {
       final subcategorias = categoria.subcategorias
           .map((subcategoria) => MapEntry(
@@ -441,91 +444,7 @@ class _CrearProveedorState extends State<CrearProveedor> {
           .where((entry) => entry.value.isNotEmpty)
           .toList();
       if (subcategorias.isEmpty) continue;
-
-      groups.add(
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth >= 900
-                ? (constraints.maxWidth - 24) / 3
-                : constraints.maxWidth >= 560
-                    ? (constraints.maxWidth - 12) / 2
-                    : constraints.maxWidth;
-            return SizedBox(
-              width: width,
-              child: Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF8FBF8),
-                  border: Border.all(color: const Color(0xFFDCE9DF)),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      categoria.nombre,
-                      style: FlutterFlowTheme.of(context).bodyMedium.override(
-                            fontFamily: 'Readex Pro',
-                            color: FlutterFlowTheme.of(context).customColor1,
-                            fontWeight: FontWeight.w700,
-                          ),
-                    ),
-                    const SizedBox(height: 8),
-                    ...subcategorias.map((entry) => Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                entry.key.nombre,
-                                style: FlutterFlowTheme.of(context)
-                                    .bodySmall
-                                    .override(
-                                      fontFamily: 'Readex Pro',
-                                      color: FlutterFlowTheme.of(context)
-                                          .secondaryText,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                              ),
-                              const SizedBox(height: 5),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 5,
-                                children: entry.value
-                                    .map((servicio) => Chip(
-                                          avatar: Icon(
-                                            Icons.check_rounded,
-                                            size: 15,
-                                            color: FlutterFlowTheme.of(context)
-                                                .primary,
-                                          ),
-                                          label: Text(servicio.nombre),
-                                          visualDensity: VisualDensity.compact,
-                                          side: BorderSide.none,
-                                          backgroundColor:
-                                              const Color(0xFFDFF3E5),
-                                          labelStyle: FlutterFlowTheme.of(
-                                                  context)
-                                              .bodySmall
-                                              .override(
-                                                fontFamily: 'Readex Pro',
-                                                color:
-                                                    FlutterFlowTheme.of(context)
-                                                        .primaryText,
-                                              ),
-                                        ))
-                                    .toList(),
-                              ),
-                            ],
-                          ),
-                        )),
-                  ],
-                ),
-              ),
-            );
-          },
-        ),
-      );
+      groups.add((categoria: categoria, subcategorias: subcategorias));
     }
 
     if (groups.isEmpty) {
@@ -541,10 +460,77 @@ class _CrearProveedorState extends State<CrearProveedor> {
       );
     }
 
-    return Wrap(
-      spacing: 12,
-      runSpacing: 12,
-      children: groups,
+    final tema = FlutterFlowTheme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (indice, group) in groups.indexed) ...[
+          if (indice > 0) const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF8FBF8),
+              border: Border.all(color: const Color(0xFFDCE9DF)),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  group.categoria.nombre,
+                  style: tema.bodyMedium.override(
+                    fontFamily: 'Readex Pro',
+                    color: tema.customColor1,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 20,
+                  runSpacing: 12,
+                  children: [
+                    for (final entry in group.subcategorias)
+                      Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            entry.key.nombre,
+                            style: tema.bodySmall.override(
+                              fontFamily: 'Readex Pro',
+                              color: tema.secondaryText,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 5),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 5,
+                            children: [
+                              for (final servicio in entry.value)
+                                Chip(
+                                  avatar: Icon(Icons.check_rounded,
+                                      size: 15, color: tema.primary),
+                                  label: Text(servicio.nombre),
+                                  visualDensity: VisualDensity.compact,
+                                  side: BorderSide.none,
+                                  backgroundColor: const Color(0xFFDFF3E5),
+                                  labelStyle: tema.bodySmall.override(
+                                    fontFamily: 'Readex Pro',
+                                    color: tema.primaryText,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
     );
   }
 

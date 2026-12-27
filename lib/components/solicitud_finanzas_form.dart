@@ -56,6 +56,7 @@ class SolicitudFinanzasForm extends StatefulWidget {
       this.soloLectura = false,
       this.disposicionCrear = false,
       this.permitirGuardar = false,
+      this.borradorInicial,
       this.previsualizar});
   final double precioLista;
   final ({String id, double precio})? servicioSeleccionado;
@@ -64,6 +65,8 @@ class SolicitudFinanzasForm extends StatefulWidget {
   final bool soloLectura;
   final bool disposicionCrear;
   final bool permitirGuardar;
+  final ({Map<String, dynamic> entradas, List<Map<String, dynamic>> items})?
+      borradorInicial;
   final Future<Map<String, dynamic>> Function(
       Map<String, dynamic>, List<Map<String, dynamic>>)? previsualizar;
   @override
@@ -91,6 +94,8 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
   bool _cargandoPerfilFe = false;
   int _consultaPerfilFe = 0;
   String? _error;
+  String? _errorValidacion;
+  String? get _errorVisible => _errorValidacion ?? _error;
   int? revision;
   int _generation = 0;
   Timer? _timer;
@@ -139,7 +144,7 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
         _motivoAdelanto.text.trim().isEmpty) {
       error = 'Indica el motivo del adelanto.';
     }
-    setState(() => _error = error);
+    setState(() => _errorValidacion = error);
     return error == null;
   }
 
@@ -151,6 +156,19 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
     _adelantoFocus.addListener(_normalizarAdelantoAlPerderFoco);
     _lista.text = widget.precioLista.toString();
     _precio.text = widget.precioLista.toString();
+    final borrador = widget.borradorInicial;
+    if (borrador != null) {
+      final valores = borrador.entradas;
+      _lista.text = valores['precio_base']?.toString() ?? '';
+      _precio.text = valores['precio']?.toString() ?? '';
+      _motivo.text = valores['motivo_precio_pagado'] as String? ?? '';
+      _adelanto.text = valores['adelanto_proveedor']?.toString() ?? '';
+      _motivoAdelanto.text = valores['adelanto_motivo'] as String? ?? '';
+      _tarjeta = valores['aplica_wompi'] == true;
+      _iva = valores['aplica_ajuste_iva'] == true;
+      _feManual = valores['requiere_fe'] as bool?;
+      items = borrador.items.map((item) => Map<String, dynamic>.of(item)).toList();
+    }
     if (widget.solicitudId != null) {
       _cargar();
     } else {
@@ -273,7 +291,7 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
   }
 
   void _cambio() {
-    setState(() {});
+    setState(() => _errorValidacion = null);
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 350), _preview);
   }
@@ -478,10 +496,10 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
                 style: FilledButton.styleFrom(backgroundColor: theme.primary),
                 onPressed: _loading ? null : _guardar,
                 child: const Text('Guardar desglose'))),
-      if (_error != null)
+      if (_errorVisible != null)
         Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: Text(_error!, style: TextStyle(color: theme.error))),
+            child: Text(_errorVisible!, style: TextStyle(color: theme.error))),
     ]);
   }
 
@@ -549,10 +567,10 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
                 style: FilledButton.styleFrom(backgroundColor: theme.primary),
                 onPressed: _loading ? null : _guardar,
                 child: const Text('Guardar desglose'))),
-      if (_error != null)
+      if (_errorVisible != null)
         Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: Text(_error!, style: TextStyle(color: theme.error))),
+            child: Text(_errorVisible!, style: TextStyle(color: theme.error))),
     ]);
   }
 
@@ -1108,7 +1126,12 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
           _filaMateriales(context),
           _filaFinanciera(context, 'Pago por Wompi (+5%)', _siNo(_tarjeta)),
           _filaFinanciera(context, 'Ajuste IVA', _siNo(_iva)),
-          _filaFinanciera(context, 'Requiere FE', _siNo(_fe), ultimo: true),
+          _filaFinanciera(
+            context,
+            'Requiere FE',
+            _siNo(widget.solicitudId == null ? _feDelPerfil : _fe),
+            ultimo: true,
+          ),
           if (widget.solicitudId != null && (_fe || widget.clienteId != null))
             TextButton(
               onPressed: () => mostrarDatosFe(context,
@@ -1402,7 +1425,7 @@ class SolicitudFinanzasFormState extends State<SolicitudFinanzasForm> {
     );
   }
 
-  String _siNo(bool valor) => valor ? 'Sí' : 'No';
+  String _siNo(bool? valor) => valor == null ? '—' : (valor ? 'Sí' : 'No');
 
   String _formatearDinero(dynamic valor, {bool decimalesFijos = false}) {
     final numero = _numero(valor);

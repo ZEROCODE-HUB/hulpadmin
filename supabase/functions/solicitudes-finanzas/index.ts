@@ -50,6 +50,45 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
       if (error) throw error;
       return data;
     };
+    if (['crear_lote_admin', 'recuperar_lote_admin', 'descartar_lote_admin'].includes(body.accion)) {
+      if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
+      if (!esUuid(body.clave)) return reply({ message: 'Clave de envío inválida' }, 422);
+      const crear = body.accion === 'crear_lote_admin';
+      if (crear && (!body.comunes || typeof body.comunes !== 'object' ||
+          Array.isArray(body.comunes) || !Array.isArray(body.ocurrencias) ||
+          typeof body.tipo_asignacion !== 'string')) {
+        return reply({ message: 'Revisa los datos del lote' }, 422);
+      }
+      try {
+        const resultado = await rpc('solicitud_lote_admin_v1', {
+          p_actor: actor,
+          p_clave: body.clave,
+          p_descartar: body.accion === 'descartar_lote_admin',
+          ...(crear ? {
+            p_comunes: body.comunes,
+            p_tipo: body.tipo_asignacion,
+            p_ocurrencias: body.ocurrencias,
+          } : {}),
+        });
+        return reply({ solicitudes: resultado }, crear ? 201 : 200);
+      } catch (error) {
+        const err = error as { code?: string; message?: string; details?: string };
+        if (err.code === 'PT422') {
+          let fecha: string | undefined;
+          try { fecha = JSON.parse(err.details ?? '{}').fecha; } catch { /* Sin fecha asociada. */ }
+          return reply({ message: err.message, fecha }, 422);
+        }
+        if (err.code === '42501') return reply({ message: 'Sin permiso' }, 403);
+        if (err.code === 'PT409' || err.code === '40001') {
+          return reply({ message: err.message, code: err.code }, 409);
+        }
+        if (err.code?.startsWith('22')) {
+          return reply({ message: 'Revisa los datos comunes del lote.' }, 422);
+        }
+        console.error('Alta de lote:', err.code);
+        return reply({ message: 'No se pudo confirmar el resultado del envío.' }, 500);
+      }
+    }
     if (body.accion === 'exportar_solicitudes_admin') {
       if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
       if (!Array.isArray(body.ids) || body.ids.length === 0 ||
@@ -206,12 +245,29 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
       await rpc('solicitud_confirmar_whatsapp_v1', { p_actor: actor, p_id: body.id });
       return reply({ confirmado: true });
     }
-    if (['leer_perfil_fe', 'guardar_perfil_fe', 'facturar', 'leer_fe_solicitud', 'guardar_copia_fe'].includes(body.accion)) {
+    if (['leer_perfil_fe', 'guardar_perfil_fe', 'facturar', 'desmarcar_factura', 'leer_fe_solicitud', 'guardar_copia_fe'].includes(body.accion)) {
       if (!isAdmin) return reply({ message: 'Sin permiso' }, 403);
       if (!esUuid(body.id)) return reply({ message: 'Identificador inválido' }, 400);
       if (body.accion === 'facturar') {
-        const fecha = await rpc('solicitud_facturar_v1', { p_actor: actor, p_id: body.id });
+        if (body.operacion_id != null && !esUuid(body.operacion_id)) {
+          return reply({ message: 'Identificador de operación inválido' }, 400);
+        }
+        const args = { p_actor: actor, p_id: body.id };
+        const fecha = body.operacion_id == null
+          ? await rpc('solicitud_facturar_v1', args)
+          : await rpc('solicitud_facturar_v2', { ...args, p_operacion: body.operacion_id });
         return reply({ facturado_en: fecha });
+      }
+      if (body.accion === 'desmarcar_factura') {
+        if (typeof body.facturado_en !== 'string' || !Number.isFinite(Date.parse(body.facturado_en)) ||
+            (body.motivo != null && typeof body.motivo !== 'string')) {
+          return reply({ message: 'Datos de facturación inválidos' }, 400);
+        }
+        await rpc('solicitud_desmarcar_factura_v1', {
+          p_actor: actor, p_id: body.id, p_facturado_en: body.facturado_en,
+          p_motivo: body.motivo ?? null,
+        });
+        return reply({ desmarcada: true });
       }
       if (body.accion === 'guardar_perfil_fe') {
         if (!Number.isSafeInteger(body.revision) || body.revision < 0 || body.revision >= 2147483647) {
@@ -287,36 +343,50 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
           ultimoId = data[data.length - 1].id;
         }
       };
-      const [resultadoEventos, revisiones, resultadoWhatsApp, resultadoFactura, marcadores] = await Promise.all([
+      const leerFacturas = async () => {
+        const facturas = [];
+        const pagina = 500;
+        let ultimoId: string | null = null;
+        while (true) {
+          let consulta = admin.from('solicitud_facturacion')
+            .select('id,facturado_en,facturado_por,desmarcado_en,desmarcado_por,motivo_desmarcado')
+            .eq('solicitud_id', body.id);
+          if (ultimoId) consulta = consulta.gt('id', ultimoId);
+          const { data, error } = await consulta.order('id').limit(pagina);
+          if (error) throw error;
+          facturas.push(...data);
+          if (data.length < pagina) return facturas;
+          ultimoId = data[data.length - 1].id;
+        }
+      };
+      const [resultadoEventos, revisiones, resultadoWhatsApp, facturas, marcadores] = await Promise.all([
         admin.from('solicitud_estado_eventos')
           .select('id,accion,actor_id,ocurrido_en,detalles')
           .eq('solicitud_id', body.id).order('ocurrido_en'),
         leerRevisiones(),
         admin.from('solicitud_confirmaciones_whatsapp')
           .select('confirmado_en').eq('solicitud_id', body.id).maybeSingle(),
-        admin.from('solicitud_facturacion')
-          .select('facturado_en,facturado_por').eq('solicitud_id', body.id).maybeSingle(),
+        leerFacturas(),
         leerMarcadores(),
       ]);
       if (resultadoEventos.error) throw resultadoEventos.error;
       if (resultadoWhatsApp.error) throw resultadoWhatsApp.error;
-      if (resultadoFactura.error) throw resultadoFactura.error;
-      const factura = resultadoFactura.data;
       const eventos = resultadoEventos.data;
       const autores = new Map<string, { nombre: string; rol: string }>();
       const ids = [...new Set([
         ...eventos.map((evento) => evento.actor_id),
         ...marcadores.map((evento) => evento.actor_id),
         ...revisiones.map((revision) => revision.autor_id),
-        factura?.facturado_por,
+        ...facturas.flatMap((factura) => [factura.facturado_por, factura.desmarcado_por]),
       ].filter(esUuid))];
       for (let inicio = 0; inicio < ids.length; inicio += 100) {
         const { data, error } = await admin.from('usuarios')
-          .select('id,nombres,apellidos,rol').in('id', ids.slice(inicio, inicio + 100));
+          .select('id,nombre_completo,nombres,apellidos,rol').in('id', ids.slice(inicio, inicio + 100));
         if (error) throw error;
         for (const usuario of data) {
           autores.set(usuario.id, {
-            nombre: [usuario.nombres, usuario.apellidos].filter(Boolean).join(' ').trim(),
+            nombre: usuario.nombre_completo?.trim() ||
+              [usuario.nombres, usuario.apellidos].filter(Boolean).join(' ').trim(),
             rol: usuario.rol,
           });
         }
@@ -341,12 +411,19 @@ export async function manejarSolicitud(req: Request): Promise<Response> {
             fecha: resultadoWhatsApp.data.confirmado_en,
             autor: { rol: 'administrador' },
           }] : []),
-          ...(factura ? [{
-            id: `factura:${body.id}`,
+          ...facturas.map((factura) => ({
+            id: `factura:${factura.id}`,
             accion: 'facturar',
             fecha: factura.facturado_en,
             autor: autores.get(factura.facturado_por) ?? { rol: 'administrador' },
-          }] : []),
+          })),
+          ...facturas.filter((factura) => factura.desmarcado_en != null).map((factura) => ({
+            id: `factura-desmarcada:${factura.id}`,
+            accion: 'desmarcar_factura',
+            fecha: factura.desmarcado_en,
+            detalles: { motivo: factura.motivo_desmarcado },
+            autor: autores.get(factura.desmarcado_por) ?? { rol: 'administrador' },
+          })),
         ],
         revisiones: revisiones.map(({ revision, entradas, resultados, autor_id, motivo, creado_en }) => ({
           revision, entradas, resultados, motivo, fecha: creado_en,

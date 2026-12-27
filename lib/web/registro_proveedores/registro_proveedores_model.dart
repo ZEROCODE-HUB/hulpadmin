@@ -1,3 +1,4 @@
+import '/backend/supabase/profesionales_query.dart';
 import '/backend/supabase/supabase.dart';
 import '/components/aceptar_proveedor_widget.dart';
 import '/components/crear_proveedor_widget.dart';
@@ -16,7 +17,6 @@ import 'dart:ui';
 import '/index.dart';
 import 'dart:async';
 import 'registro_proveedores_widget.dart' show RegistroProveedoresWidget;
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -27,9 +27,10 @@ class RegistroProveedoresModel
 
   // Model for Menu component.
   late MenuModel menuModel;
-  // Listado completo del estado de verificación seleccionado. Se pagina en
-  // profesionales_query.dart para no toparse con el limite de 1000 filas.
-  Future<List<VwProfesionalesCompletoRow>>? listaCompletaRequest;
+  // Se conserva cada estado para no volver a descargarlo al alternar filtros.
+  // Se invalida tras operaciones que modifican las inscripciones.
+  final Map<String, Future<List<VwProfesionalesCompletoRow>>>
+      listasPorVerificacion = {};
   String filtroVerificado = 'pendiente';
   final Map<String, Future<int>> conteosPorVerificacion = {};
   // State field(s) for TextField widget.
@@ -68,12 +69,38 @@ class RegistroProveedoresModel
 
   /// Additional helper methods.
 
-  /// Invalida las dos consultas de la pantalla para que se vuelvan a pedir.
+  /// Invalida consultas y conteos tras una modificación de registros.
   void invalidarConsultas() {
-    listaCompletaRequest = null;
+    listasPorVerificacion.clear();
     requestCompleter = null;
     conteosPorVerificacion.clear();
   }
+
+  void invalidarBusqueda() {
+    requestCompleter = null;
+  }
+
+  Future<List<VwProfesionalesCompletoRow>> listaParaEstado(String estado) {
+    final existente = listasPorVerificacion[estado];
+    if (existente != null) return existente;
+
+    late final Future<List<VwProfesionalesCompletoRow>> solicitud;
+    solicitud = consultarProfesionalesRegistro(verificado: estado)
+        .catchError((Object error, StackTrace stackTrace) {
+      if (identical(listasPorVerificacion[estado], solicitud)) {
+        listasPorVerificacion.remove(estado);
+      }
+      Error.throwWithStackTrace(error, stackTrace);
+    });
+    listasPorVerificacion[estado] = solicitud;
+    return solicitud;
+  }
+
+  Future<int> conteoParaEstado(String? estado) =>
+      conteosPorVerificacion.putIfAbsent(
+        estado ?? '',
+        () => contarProveedores(verificado: estado),
+      );
 
   Future waitForRequestCompleted({
     double minWait = 0,

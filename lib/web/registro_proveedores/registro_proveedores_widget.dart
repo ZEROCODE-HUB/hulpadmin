@@ -20,7 +20,6 @@ import '/web/shared/admin_page_spacing.dart';
 import 'dart:ui';
 import '/index.dart';
 import 'dart:async';
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/material.dart';
 import '/components/hulp_input_decoration.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -77,13 +76,8 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
         controller: _model.textController,
         focusNode: _model.textFieldFocusNode,
         trailingPadding: AdminPageSpacing.headerHorizontal(context),
-        onChanged: (_) => EasyDebounce.debounce(
-          '_model.textController',
-          const Duration(milliseconds: 2000),
-          () async {
-            safeSetState(() => _model.requestCompleter = null);
-            await _model.waitForRequestCompleted();
-          },
+        onChanged: (_) => safeSetState(
+          () => _model.requestCompleter = null,
         ),
         onFieldSubmitted: (_) async {
           safeSetState(() => _model.requestCompleter = null);
@@ -99,7 +93,7 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
       _model.dropDownValue = null;
       _model.ciudadDropdownValueController?.reset();
       _model.ciudadDropdownValue = null;
-      _model.invalidarConsultas();
+      _model.invalidarBusqueda();
     });
   }
 
@@ -109,10 +103,7 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
     required Color color,
   }) {
     final seleccionado = _model.filtroVerificado == estado;
-    final conteo = _model.conteosPorVerificacion.putIfAbsent(
-      estado,
-      () => contarProveedores(verificado: estado),
-    );
+    final conteo = _model.conteoParaEstado(estado);
 
     return InkWell(
       borderRadius: BorderRadius.circular(8.0),
@@ -316,10 +307,7 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
                 ),
                 Expanded(
                   child: FutureBuilder<List<VwProfesionalesCompletoRow>>(
-                    future: _model.listaCompletaRequest ??=
-                        consultarProfesionales(
-                          verificado: _model.filtroVerificado,
-                        ),
+                    future: _model.listaParaEstado(_model.filtroVerificado),
                     builder: (context, snapshot) {
                       // Customize what your widget looks like when it's loading.
                       if (!snapshot.hasData) {
@@ -377,16 +365,9 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
                                             controller: _model.textController,
                                             focusNode:
                                                 _model.textFieldFocusNode,
-                                            onChanged: (_) =>
-                                                EasyDebounce.debounce(
-                                              '_model.textController',
-                                              Duration(milliseconds: 2000),
-                                              () async {
-                                                safeSetState(() => _model
-                                                    .requestCompleter = null);
-                                                await _model
-                                                    .waitForRequestCompleted();
-                                              },
+                                            onChanged: (_) => safeSetState(
+                                              () => _model.requestCompleter =
+                                                  null,
                                             ),
                                             onFieldSubmitted: (_) async {
                                               safeSetState(() => _model
@@ -560,13 +541,21 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
                             Flexible(
                               child: FutureBuilder<
                                   List<VwProfesionalesCompletoRow>>(
-                                future: (_model.requestCompleter ??= Completer<
-                                        List<VwProfesionalesCompletoRow>>()
-                                      ..complete(consultarProfesionales(
-                                        verificado: _model.filtroVerificado,
-                                        busqueda: _model.textController.text,
-                                      )))
-                                    .future,
+                                future: _model.textController.text.trim().isEmpty
+                                    ? _model.listaParaEstado(
+                                        _model.filtroVerificado,
+                                      )
+                                    : (_model.requestCompleter ??= Completer<
+                                            List<VwProfesionalesCompletoRow>>()
+                                          ..complete(
+                                            consultarProfesionalesRegistro(
+                                              verificado:
+                                                  _model.filtroVerificado,
+                                              busqueda:
+                                                  _model.textController.text,
+                                            ),
+                                          ))
+                                        .future,
                                 builder: (context, snapshot) {
                                   // Customize what your widget looks like when it's loading.
                                   if (!snapshot.hasData) {
@@ -688,7 +677,7 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
                                                   ),
                                                   options: FFButtonOptions(
                                                     width: 200.0,
-                                                    height: 48.0,
+                                                    height: 40.0,
                                                     padding:
                                                         EdgeInsetsDirectional
                                                             .fromSTEB(16.0, 0.0,
@@ -704,6 +693,7 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
                                                             .of(context)
                                                         .titleSmall
                                                         .override(
+                                                          fontSize: 16.0,
                                                           font: GoogleFonts
                                                               .interTight(
                                                             fontWeight:
@@ -974,7 +964,14 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
                                                         textStyle:
                                                             FlutterFlowTheme.of(
                                                                     context)
-                                                                .bodyMedium,
+                                                                .bodyMedium
+                                                                .override(
+                                                                  font:
+                                                                      GoogleFonts
+                                                                          .inter(),
+                                                                  fontSize:
+                                                                      16.0,
+                                                                ),
                                                         hintText: 'Ciudades',
                                                         icon: Icon(
                                                           Icons
@@ -1134,10 +1131,9 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
                                                             ),
                                                           ),
                                                           FutureBuilder<int>(
-                                                            future:
-                                                                contarProveedores(
-                                                              verificado:
-                                                                  'no verificado',
+                                                            future: _model
+                                                                .conteoParaEstado(
+                                                              'no verificado',
                                                             ),
                                                             builder: (context,
                                                                 snapshot) {
@@ -1231,8 +1227,10 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
                                                                 ),
                                                           ),
                                                           FutureBuilder<int>(
-                                                            future:
-                                                                contarProveedores(),
+                                                            future: _model
+                                                                .conteoParaEstado(
+                                                              null,
+                                                            ),
                                                             builder: (context,
                                                                 snapshot) {
                                                               // Customize what your widget looks like when it's loading.
@@ -1901,6 +1899,7 @@ class _RegistroProveedoresWidgetState extends State<RegistroProveedoresWidget> {
                                                                             child:
                                                                                 AceptarProveedorWidget(
                                                                               idproveedor: proveedoresDatosItem.profesionalId ?? '',
+                                                                              nombreProveedor: proveedoresDatosItem.nombreCompleto,
                                                                               onGuardado: _actualizarProveedores,
                                                                             ),
                                                                           ),

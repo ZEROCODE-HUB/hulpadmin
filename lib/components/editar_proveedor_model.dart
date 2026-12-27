@@ -29,11 +29,6 @@ class EditarProveedorModel extends FlutterFlowModel<EditarProveedorWidget> {
   FocusNode? nombreFocusNode;
   TextEditingController? nombreTextController;
   String? Function(BuildContext, String?)? nombreTextControllerValidator;
-  // State field(s) for apellido widget.
-  FocusNode? apellidoFocusNode;
-  TextEditingController? apellidoTextController;
-  String? Function(BuildContext, String?)? apellidoTextControllerValidator;
-
   @override
   void initState(BuildContext context) {}
 
@@ -41,8 +36,5 @@ class EditarProveedorModel extends FlutterFlowModel<EditarProveedorWidget> {
   void dispose() {
     nombreFocusNode?.dispose();
     nombreTextController?.dispose();
-
-    apellidoFocusNode?.dispose();
-    apellidoTextController?.dispose();
   }
 }

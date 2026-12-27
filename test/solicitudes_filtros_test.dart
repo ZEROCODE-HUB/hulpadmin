@@ -22,22 +22,19 @@ void main() {
             facturacion: 'facturada',
             fe: 'si',
             origen: 'app',
-            facturada: true,
-            whatsappConfirmado: null),
+            facturada: true),
         isTrue);
     expect(
         cumpleFiltrosSolicitud(row,
             pago: 'pagado',
             facturacion: 'facturada',
             fe: 'si',
-            facturada: true,
-            whatsappConfirmado: null),
+            facturada: true),
         isFalse);
     expect(
         cumpleFiltrosSolicitud(row,
             facturacion: 'sin_facturar',
-            facturada: true,
-            whatsappConfirmado: null),
+            facturada: true),
         isFalse);
   });
 
@@ -45,18 +42,44 @@ void main() {
     final row = solicitud(pago: null, fe: null, origen: null);
     expect(
         cumpleFiltrosSolicitud(row,
-            pago: 'pendiente', facturada: false, whatsappConfirmado: null),
+            pago: 'pendiente', facturada: false),
         isTrue);
     for (final filtro in ['si', 'no']) {
       expect(
           cumpleFiltrosSolicitud(row,
-              fe: filtro, facturada: false, whatsappConfirmado: null),
+              fe: filtro, facturada: false),
           isFalse);
     }
     expect(
         cumpleFiltrosSolicitud(solicitud(fe: false),
-            fe: 'no', facturada: false, whatsappConfirmado: null),
+            fe: 'no', facturada: false),
         isTrue);
+  });
+
+  test('asignado requiere aceptación y un profesional vigente', () {
+    for (final (estado, profesional, asignado) in [
+      ('entrantes', 'proveedor', false),
+      ('entrantes', null, false),
+      ('aceptadas', 'proveedor', true),
+      ('iniciadas', 'proveedor', true),
+      ('finalizadas', 'proveedor', true),
+      ('aceptadas', null, false),
+      ('canceladas', 'proveedor', false),
+    ]) {
+      final row = VwSolicitudesServiciosCompletaRow({
+        'estado_solicitud': estado,
+        'profesional_id': profesional,
+      });
+      expect(
+          cumpleFiltrosSolicitud(row,
+              asignacion: 'asignado', facturada: false),
+          asignado);
+      expect(
+          cumpleFiltrosSolicitud(row,
+              asignacion: 'sin_asignar',
+              facturada: false),
+          !asignado);
+    }
   });
 
   test('origen corresponde a la solicitud y respeta la confirmación vigente',
@@ -64,19 +87,31 @@ void main() {
     final row = solicitud(origen: 'externo');
     expect(
         cumpleFiltrosSolicitud(row,
-            origen: 'externo', facturada: false, whatsappConfirmado: null),
+            origen: 'externo', facturada: false),
         isTrue);
     expect(
         cumpleFiltrosSolicitud(row,
-            origen: 'app', facturada: false, whatsappConfirmado: null),
+            origen: 'app', facturada: false),
         isFalse);
-    for (final confirmado in [null, false, true]) {
+    for (final (estado, confirmada, reciente, esperado) in [
+      ('entrantes', false, false, true),
+      ('entrantes', false, true, false),
+      ('entrantes', true, false, false),
+      ('aceptadas', false, false, true),
+      ('finalizadas', false, false, false),
+    ]) {
+      final fila = VwSolicitudesServiciosCompletaRow({
+        'estado_solicitud': estado,
+        'solicitud_origen': 'app',
+        'estado_operativo': estado,
+        if (confirmada) 'confirmacion_en': '2026-12-01T12:00:00Z',
+      });
       expect(
-          cumpleFiltrosSolicitud(solicitud(),
+          cumpleFiltrosSolicitud(fila,
               origen: 'por_confirmar',
               facturada: false,
-              whatsappConfirmado: confirmado),
-          confirmado == false);
+              confirmacionReciente: reciente),
+          esperado);
     }
   });
 }

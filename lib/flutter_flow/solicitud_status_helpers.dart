@@ -14,8 +14,9 @@ String? estadoSolicitudParaFiltro(String? estado) {
 
 String etiquetaEstadoSprint3(String? estado) => switch (estado) {
       'entrantes' => 'Pendiente',
+      'confirmado' => 'Confirmado',
       'aceptadas' || 'iniciadas' => 'Aceptado',
-      'en camino' => 'Activo',
+      'en camino' => 'En camino',
       'en proceso' => 'En curso',
       'finalizadas' => 'Finalizado',
       'cancelada' || 'canceladas' => 'Cancelado',
@@ -27,11 +28,14 @@ Color solicitudStatusBackgroundColor(String? estado) {
   switch (estadoSolicitudParaFiltro(estado)) {
     case 'entrantes':
       return const Color(0xFFE9EBEC);
-    case 'en camino' when usaEstadosSprint3:
+    case 'confirmado':
+      return const Color(0xFFD9EEE2);
+    case 'en camino':
+      return const Color(0xFFE9E0F6);
     case 'aceptadas':
-      return const Color(0xFFD6EAFF);
+      return const Color(0xFFDAE7F6);
     case 'finalizadas':
-      return const Color(0xFFDFF9D2);
+      return const Color(0xFF2D664F);
     case 'canceladas':
     case 'reagendadas':
       return const Color(0xFFF9DCDF);
@@ -44,16 +48,19 @@ Color solicitudStatusForegroundColor(String? estado) {
   switch (estadoSolicitudParaFiltro(estado)) {
     case 'entrantes':
       return const Color(0xFF6C757D);
-    case 'en camino' when usaEstadosSprint3:
+    case 'confirmado':
+      return const Color(0xFF214E3D);
+    case 'en camino':
+      return const Color(0xFF4C3276);
     case 'aceptadas':
-      return const Color(0xFF007BFF);
+      return const Color(0xFF234875);
     case 'finalizadas':
-      return const Color(0xFF388212);
+      return const Color(0xFFFFFFFF);
     case 'canceladas':
     case 'reagendadas':
       return const Color(0xFFDC3545);
     default:
-      return const Color(0xFFD6A100);
+      return const Color(0xFF6C4B12);
   }
 }
 

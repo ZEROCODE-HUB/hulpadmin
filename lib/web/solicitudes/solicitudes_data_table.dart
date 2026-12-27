@@ -38,9 +38,9 @@ class SolicitudesDataTable extends StatelessWidget {
     required this.enviandoPerfiles,
     required this.confirmacionesWhatsApp,
     required this.onConfirmarWhatsApp,
-    this.facturasRegistradas = const {},
     this.facturasGuardando = const {},
     this.onFacturar,
+    this.onDesmarcarFactura,
     this.resumenFinanciero,
     this.marcadores = const {},
     this.marcadoresGuardando = const {},
@@ -66,9 +66,9 @@ class SolicitudesDataTable extends StatelessWidget {
   final ValueListenable<Map<String, EstadoConfirmacionWhatsApp>>
       confirmacionesWhatsApp;
   final ValueChanged<String> onConfirmarWhatsApp;
-  final Map<String, DateTime> facturasRegistradas;
   final Set<String> facturasGuardando;
   final ValueChanged<String>? onFacturar;
+  final ValueChanged<VwSolicitudesServiciosCompletaRow>? onDesmarcarFactura;
   final Widget? resumenFinanciero;
   final Map<String, MarcadoresSolicitud> marcadores;
   final Set<String> marcadoresGuardando;
@@ -102,15 +102,28 @@ class SolicitudesDataTable extends StatelessWidget {
     final cancelacion = item.getField<String>('proveedor_cancelacion');
     final fecha = item.getField<DateTime>('cancelacion_proveedor_en');
     final tipoVisible = tiposAsignacionSprint4[tipo];
+    final datosAsignacion = item.data['asignacion_admin'];
+    final asignacion = datosAsignacion is Map ? datosAsignacion : const {};
+    final programada = pendiente
+        ? DateTime.tryParse(asignacion['programada_para']?.toString() ?? '')
+        : null;
+    final rechazo = pendiente
+        ? DateTime.tryParse(asignacion['rechazado_en']?.toString() ?? '')
+        : null;
     final canceloProveedor = _proveedorCanceloSolicitud(item, nombre);
     final detalle = canceloProveedor
         ? 'Canceló $cancelacion${fecha == null ? '' : ' · ${dateTimeFormat('d/M HH:mm', fecha.toUtc().subtract(const Duration(hours: 5)))}'}'
-        : revision ??
-            (!pendiente && perfilPendiente ? 'Perfil por enviar' : null);
+        : rechazo != null
+            ? 'Rechazó ${asignacion['rechazado_por']} · ${horaBogotaAgenda(rechazo, incluirFecha: true)}'
+            : (programada == null ? revision : null) ??
+                (!pendiente && perfilPendiente ? 'Perfil por enviar' : null);
     final estiloDetalle = estilo.copyWith(fontSize: 12);
     final aceptacion = item.getField<DateTime>('agenda_aceptacion_en');
-    final nombreVisible =
-        tieneProveedor ? (perfilEnviado ? '$nombre ✓' : nombre) : 'Sin asignar';
+    final nombreVisible = tieneProveedor
+        ? (perfilEnviado ? '$nombre ✓' : nombre)
+        : programada == null
+            ? 'Sin asignar'
+            : 'Sin asignar · Se publica el ${DateFormat('d/M/yyyy').format(relojBogota(programada))}';
     final estiloNombre = estilo.copyWith(
       color: pendiente && tieneProveedor
           ? const Color(0xFF747474)
@@ -294,7 +307,7 @@ class SolicitudesDataTable extends StatelessWidget {
       _col(
         'Pago',
         headerStyle.copyWith(color: Colors.white),
-        fixedWidth: 160.0,
+        fixedWidth: 190.0,
         headerBackgroundColor: const Color(0xFF2E6D52),
       ),
       _col('Acciones', headerStyle, fixedWidth: 140.0),
@@ -395,8 +408,7 @@ class SolicitudesDataTable extends StatelessWidget {
         // Ticket
         DataCell(TicketFacturacion(
           numero: '#${item.ticket ?? '0000'}',
-          facturado: item.facturadoEn != null ||
-              facturasRegistradas.containsKey(item.solicitudId),
+          facturado: item.marcaFactura != null,
           guardando: facturasGuardando.contains(item.solicitudId),
           requiereFe: item.requiereFe == true,
           apilado: true,
@@ -405,6 +417,11 @@ class SolicitudesDataTable extends StatelessWidget {
                   onFacturar == null
               ? null
               : () => onFacturar!(item.solicitudId!),
+          onDesmarcar: item.marcaFactura == null ||
+                  item.solicitudId == null ||
+                  onDesmarcarFactura == null
+              ? null
+              : () => onDesmarcarFactura!(item),
           estilo: bodyStyle.override(
             font: GoogleFonts.inter(),
             color: const Color(0xFF4A4A4A),
@@ -422,12 +439,18 @@ class SolicitudesDataTable extends StatelessWidget {
                   onCambiar: (tipo) => onCambiarMarcador!(id, tipo),
                 )),
         // Estado
-        DataCell(Builder(
-            builder: (anchorContext) => SolicitudStatusBadgeWidget(
-                  estado: item.estadoSolicitud ?? '',
-                  showArrow: true,
-                  onTap: () => onStatusTap(anchorContext, item, index),
-                ))),
+        DataCell(Builder(builder: (anchorContext) {
+          final estado = SolicitudStatusBadgeWidget(
+            estado: item.estadoOperativo ?? '',
+            showArrow: true,
+            onTap: () => onStatusTap(anchorContext, item, index),
+          );
+          if (item.data['desplazamiento_por_revisar'] != true) return estado;
+          return TooltipSinBloquearScroll(
+            message: 'Revisar si el proveedor salió hacia el servicio',
+            child: estado,
+          );
+        })),
         // Fecha y hora
         DataCell(_textoCopiable(
           context,
@@ -540,8 +563,9 @@ class SolicitudesDataTable extends StatelessWidget {
       style: estilo,
     );
     final id = item.solicitudId;
-    final confirmadoEnServidor = item.whatsappConfirmado;
-    if (id == null || confirmadoEnServidor == null) return nombre;
+    if (id == null || (!item.confirmada && !item.puedeConfirmarReserva)) {
+      return nombre;
+    }
 
     return Row(
       children: [
@@ -549,11 +573,11 @@ class SolicitudesDataTable extends StatelessWidget {
           valueListenable: confirmacionesWhatsApp,
           builder: (context, confirmaciones, _) {
             final estado = confirmaciones[id];
-            final confirmada = confirmadoEnServidor ||
+            final confirmada = item.confirmada ||
                 estado == EstadoConfirmacionWhatsApp.confirmada;
             final guardando = estado == EstadoConfirmacionWhatsApp.guardando;
             final etiqueta = confirmada
-                ? 'Confirmada por WhatsApp'
+                ? (item.confirmada ? item.textoConfirmacion : 'Confirmada por WhatsApp')
                 : guardando
                     ? 'Confirmando por WhatsApp'
                     : 'Confirmar por WhatsApp';
@@ -668,11 +692,20 @@ class SolicitudesDataTable extends StatelessWidget {
     final paymentReceived = isPaymentReceived(status);
     final etiqueta = paymentStatusLabel(status);
     final puedeCorregirQr = paymentReceived && item.pagoQrRegistrado == true;
+    final detalleTransaccion = _detalleTransaccionPago(item, paymentReceived);
 
     if (!paymentReceived && !isPaymentPending(status)) {
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6.0),
-        child: _textoCopiable(context, etiqueta, style: bodyStyle),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _textoCopiable(context, etiqueta, style: bodyStyle),
+            if (detalleTransaccion != null)
+              _detallePagoSecundario(context, detalleTransaccion, bodyStyle),
+          ],
+        ),
       );
     }
 
@@ -687,81 +720,196 @@ class SolicitudesDataTable extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6.0),
-      child: Row(
-        children: [
-          TooltipSinBloquearScroll(
-            message: paymentReceived
-                ? 'Pago recibido'
-                : isUpdating
-                    ? 'Guardando pago'
-                    : 'Marcar pago como recibido',
-            child: InkWell(
-              onTap: paymentReceived || solicitudId == null || isUpdating
-                  ? null
-                  : () => onMarkPaymentReceived(item),
-              borderRadius: BorderRadius.circular(4.0),
-              child: Container(
-                width: 24.0,
-                height: 24.0,
-                decoration: BoxDecoration(
-                  color: paymentReceived
-                      ? const Color(0xFF2E6D52)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(4.0),
-                  border: Border.all(
-                    color: paymentReceived
-                        ? const Color(0xFF2E6D52)
-                        : const Color(0xFF8B8B8B),
-                    width: 1.5,
-                  ),
-                ),
-                child: isUpdating
-                    ? const Padding(
-                        padding: EdgeInsets.all(4.0),
-                        child: CircularProgressIndicator(strokeWidth: 2.0),
-                      )
-                    : paymentReceived
-                        ? const Icon(Icons.check,
-                            color: Colors.white, size: 18.0)
-                        : null,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8.0),
-          Flexible(
-            child: isUpdating
-                ? Text('Guardando...', style: estiloPago)
-                : _textoCopiable(context, etiqueta, style: estiloPago),
-          ),
-          if (puedeCorregirQr)
-            TooltipSinBloquearScroll(
-              message: 'Corregir registro del pago QR',
-              child: IconButton(
-                visualDensity: VisualDensity.compact,
-                constraints: const BoxConstraints.tightFor(
-                  width: 30.0,
-                  height: 30.0,
-                ),
-                padding: EdgeInsets.zero,
-                onPressed:
-                    isUpdating ? null : () => onUndoPaymentReceivedQr(item),
-                icon: isUpdating
-                    ? const SizedBox(
-                        width: 16.0,
-                        height: 16.0,
-                        child: CircularProgressIndicator(strokeWidth: 2.0),
-                      )
-                    : const Icon(
-                        Icons.undo_rounded,
-                        size: 18.0,
-                        color: Color(0xFF9A5A00),
-                      ),
-              ),
-            ),
-        ],
+      child: _contenidoPago(
+        context,
+        item,
+        isUpdating ? 'Guardando...' : etiqueta,
+        detalleTransaccion,
+        bodyStyle,
+        estiloPago,
+        paymentReceived: paymentReceived,
+        isUpdating: isUpdating,
+        puedeCorregirQr: puedeCorregirQr,
       ),
     );
   }
+
+  Widget _contenidoPago(
+    BuildContext context,
+    VwSolicitudesServiciosCompletaRow item,
+    String etiqueta,
+    String? detalleTransaccion,
+    TextStyle bodyStyle,
+    TextStyle estiloPago, {
+    required bool paymentReceived,
+    required bool isUpdating,
+    required bool puedeCorregirQr,
+  }) {
+    final solicitudId = item.solicitudId;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            TooltipSinBloquearScroll(
+              message: paymentReceived
+                  ? 'Pago recibido'
+                  : isUpdating
+                      ? 'Guardando pago'
+                      : 'Marcar pago como recibido',
+              child: InkWell(
+                onTap: paymentReceived || solicitudId == null || isUpdating
+                    ? null
+                    : () => onMarkPaymentReceived(item),
+                borderRadius: BorderRadius.circular(4.0),
+                child: Container(
+                  width: 24.0,
+                  height: 24.0,
+                  decoration: BoxDecoration(
+                    color: paymentReceived
+                        ? const Color(0xFF2E6D52)
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(4.0),
+                    border: Border.all(
+                      color: paymentReceived
+                          ? const Color(0xFF2E6D52)
+                          : const Color(0xFF8B8B8B),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: isUpdating
+                      ? const Padding(
+                          padding: EdgeInsets.all(4.0),
+                          child: CircularProgressIndicator(strokeWidth: 2.0),
+                        )
+                      : paymentReceived
+                          ? const Icon(Icons.check,
+                              color: Colors.white, size: 18.0)
+                          : null,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8.0),
+            Flexible(
+              child: _textoCopiable(context, etiqueta, style: estiloPago),
+            ),
+            if (puedeCorregirQr)
+              TooltipSinBloquearScroll(
+                message: 'Corregir registro del pago QR',
+                child: IconButton(
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 30.0,
+                    height: 30.0,
+                  ),
+                  padding: EdgeInsets.zero,
+                  onPressed:
+                      isUpdating ? null : () => onUndoPaymentReceivedQr(item),
+                  icon: isUpdating
+                      ? const SizedBox(
+                          width: 16.0,
+                          height: 16.0,
+                          child: CircularProgressIndicator(strokeWidth: 2.0),
+                        )
+                      : const Icon(
+                          Icons.undo_rounded,
+                          size: 18.0,
+                          color: Color(0xFF9A5A00),
+                        ),
+                ),
+              ),
+          ],
+        ),
+        if (detalleTransaccion != null)
+          _detallePagoSecundario(context, detalleTransaccion, bodyStyle),
+      ],
+    );
+  }
+
+  Widget _detallePagoSecundario(
+    BuildContext context,
+    String detalleTransaccion,
+    TextStyle bodyStyle,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 32.0, top: 2.0, right: 2.0),
+      child: Tooltip(
+        message: detalleTransaccion,
+        child: Text(
+          detalleTransaccion,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: bodyStyle.copyWith(
+            fontSize: 11.0,
+            color: FlutterFlowTheme.of(context).secondaryText,
+          ),
+        ),
+      ),
+    );
+  }
+
+  String? _detalleTransaccionPago(
+    VwSolicitudesServiciosCompletaRow item,
+    bool paymentReceived,
+  ) {
+    final proveedor = item.transaccionProveedorPago?.trim().toUpperCase();
+    final estado = item.estadoTransaccionPasarela?.trim().toUpperCase();
+    final metodo = _metodoTransaccionVisible(item.transaccionMetodoPago);
+    final paymentPending = isPaymentPending(item.estadoPago);
+
+    if (proveedor == 'QR' || item.pagoQrRegistrado == true) {
+      if (paymentReceived) return 'QR · Confirmado manualmente';
+      if (paymentPending) return 'QR · Pendiente de confirmación';
+      return 'QR · ${paymentStatusLabel(item.estadoPago)}';
+    }
+
+    if (proveedor == 'WOMPI') {
+      final estadoVisible = _estadoTransaccionVisible(estado);
+      final detalleMetodo = metodo == null ? '' : ' · $metodo';
+      return 'Wompi$detalleMetodo · $estadoVisible';
+    }
+
+    if (item.solicitudFormaPago == 'directo') {
+      if (paymentReceived) return 'Pago directo · Confirmado manualmente';
+      if (paymentPending) return 'Pago directo · Pendiente de confirmación';
+      return 'Pago directo · ${paymentStatusLabel(item.estadoPago)}';
+    }
+
+    if (proveedor != null) {
+      final estadoVisible =
+          estado == null ? null : _estadoTransaccionVisible(estado);
+      return estadoVisible == null
+          ? proveedor
+          : '$proveedor · $estadoVisible';
+    }
+
+    return paymentReceived
+        ? 'Sin transacción de pasarela'
+        : 'Sin transacción registrada';
+  }
+
+  String? _metodoTransaccionVisible(String? metodo) {
+    final normalizado = metodo?.trim().toUpperCase();
+    return switch (normalizado) {
+      'CARD' || 'TARJETA' => 'Tarjeta',
+      'NEQUI' => 'Nequi',
+      'PSE' => 'PSE',
+      null || '' => null,
+      _ => metodo?.trim(),
+    };
+  }
+
+  String _estadoTransaccionVisible(String? estado) => switch (estado) {
+        'APPROVED' => 'Aprobada',
+        'PENDING' || 'PENDING_PAYMENT' => 'Pendiente',
+        'DECLINED' || 'REJECTED' => 'Rechazada',
+        'VOIDED' || 'CANCELED' || 'CANCELLED' => 'Anulada',
+        'FAILED' || 'ERROR' => 'Error',
+        'EXPIRED' => 'Vencida',
+        null || '' => 'Estado no disponible',
+        _ => estado!,
+      };
 }
 
 class TelefonoWhatsApp extends StatelessWidget {

@@ -42,6 +42,12 @@ class FechaHoraSolicitudWidget extends StatefulWidget {
     this.calendarioCompacto = false,
     this.habilitado = true,
     this.layoutBuilder,
+    this.selectedDates = const {},
+    this.onDatesChanged,
+    this.maxDates = 20,
+    this.generatedDates = const {},
+    this.onRepeatWeekly,
+    this.onClearRepeat,
   });
 
   final DateTime? initialDate;
@@ -50,6 +56,12 @@ class FechaHoraSolicitudWidget extends StatefulWidget {
   final DateTime? lastDate;
   final ValueChanged<DateTime?> onDateChanged;
   final ValueChanged<DateTime?> onTimeChanged;
+  final Set<DateTime> selectedDates;
+  final ValueChanged<Set<DateTime>>? onDatesChanged;
+  final int maxDates;
+  final Set<DateTime> generatedDates;
+  final VoidCallback? onRepeatWeekly;
+  final VoidCallback? onClearRepeat;
   final bool showInstructions;
   final String timeLabel;
   final bool calendarioCompacto;
@@ -83,7 +95,11 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
   late DateTime _visibleMonth;
   DateTime? _selectedDate;
   bool _showValidationErrors = false;
+  bool _showTimeValidationErrors = false;
   String? _timeError;
+  bool get _multiple => widget.onDatesChanged != null;
+  bool get _hasDate =>
+      _multiple ? widget.selectedDates.isNotEmpty : _selectedDate != null;
 
   DateTime get _firstDate =>
       DateUtils.dateOnly(widget.firstDate ?? DateTime(1900));
@@ -96,7 +112,11 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
     _selectedDate = widget.initialDate == null
         ? null
         : DateUtils.dateOnly(widget.initialDate!);
-    final hoy = DateUtils.dateOnly(DateTime.now());
+    final hoy = DateUtils.dateOnly(
+      _multiple && widget.firstDate != null
+          ? widget.firstDate!
+          : DateTime.now(),
+    );
     final initialMonth =
         _selectedDate ?? (hoy.isAfter(_lastDate) ? _lastDate : hoy);
     _visibleMonth = DateTime(initialMonth.year, initialMonth.month);
@@ -139,14 +159,28 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
     super.dispose();
   }
 
-  bool validate() {
+  bool validate({bool requireTime = true}) {
     final parsedTime = parseHoraSolicitud(_timeController.text);
     setState(() {
       _showValidationErrors = true;
-      _timeError =
-          parsedTime == null ? 'Use el formato $_ejemplosHoraValidos.' : null;
+      _showTimeValidationErrors = requireTime;
+      _timeError = requireTime && parsedTime == null
+          ? 'Use el formato $_ejemplosHoraValidos.'
+          : null;
     });
-    return _selectedDate != null && parsedTime != null;
+    return _hasDate && (!requireTime || parsedTime != null);
+  }
+
+  void actualizarHora(DateTime? hora) {
+    _timeController.text = formatHoraSolicitud(hora);
+    setState(() {
+      _timeError = null;
+      _showTimeValidationErrors = false;
+    });
+  }
+
+  void mostrarMes(DateTime fecha) {
+    setState(() => _visibleMonth = DateTime(fecha.year, fecha.month));
   }
 
   void _changeMonth(int offset) {
@@ -160,6 +194,12 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
 
   void _selectDate(DateTime date) {
     final selected = DateUtils.dateOnly(date);
+    if (_multiple) {
+      final dates = {...widget.selectedDates};
+      if (!dates.remove(selected)) dates.add(selected);
+      widget.onDatesChanged!(dates);
+      return;
+    }
     setState(() => _selectedDate = selected);
     widget.onDateChanged(selected);
   }
@@ -167,10 +207,9 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
   void _onTimeChanged(String value) {
     final parsed = parseHoraSolicitud(value);
     setState(() {
-      _timeError =
-          value.isEmpty || parsed != null
-              ? null
-              : 'Use el formato $_ejemplosHoraValidos.';
+      _timeError = value.isEmpty || parsed != null
+          ? null
+          : 'Use el formato $_ejemplosHoraValidos.';
     });
     widget.onTimeChanged(parsed);
   }
@@ -180,6 +219,8 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
     final theme = FlutterFlowTheme.of(context);
     final primary = theme.primary;
     final disabled = theme.secondaryText;
+    final dateCount =
+        widget.selectedDates.length + widget.generatedDates.length;
     final firstWeekdayOffset = DateTime(
           _visibleMonth.year,
           _visibleMonth.month,
@@ -283,35 +324,52 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
                     _visibleMonth.month,
                     dayNumber,
                   );
-                  final isSelected = _selectedDate != null &&
-                      DateUtils.isSameDay(_selectedDate, date);
-                  final isEnabled =
-                      !date.isBefore(_firstDate) && !date.isAfter(_lastDate);
+                  final isSelected = _multiple
+                      ? widget.selectedDates.contains(date)
+                      : DateUtils.isSameDay(_selectedDate, date);
+                  final isGenerated =
+                      _multiple && widget.generatedDates.contains(date);
+                  final isEnabled = !date.isBefore(_firstDate) &&
+                      !date.isAfter(_lastDate) &&
+                      !isGenerated &&
+                      (!_multiple || isSelected || dateCount < widget.maxDates);
                   final forma = widget.calendarioCompacto
                       ? const CircleBorder()
                       : const StadiumBorder();
                   return Padding(
                     padding: const EdgeInsets.all(2),
-                    child: Material(
-                      color: isSelected ? primary : Colors.transparent,
-                      shape: forma,
-                      child: InkWell(
-                        customBorder: forma,
-                        onTap: widget.habilitado && isEnabled
-                            ? () => _selectDate(date)
-                            : null,
-                        child: Center(
-                          child: Text(
-                            '$dayNumber',
-                            style: theme.bodyMedium.copyWith(
-                              color: isSelected
-                                  ? theme.info
-                                  : isEnabled
-                                      ? theme.primaryText
-                                      : disabled.withValues(alpha: 0.45),
-                              fontWeight: isSelected
-                                  ? FontWeight.w700
-                                  : FontWeight.normal,
+                    child: Semantics(
+                      label:
+                          '$dayNumber de ${_months[date.month - 1]} de ${date.year}${isGenerated ? ', repetición semanal' : ''}',
+                      selected: isSelected || isGenerated,
+                      button: true,
+                      child: Material(
+                        color: isSelected
+                            ? primary
+                            : isGenerated
+                                ? primary.withValues(alpha: 0.14)
+                                : Colors.transparent,
+                        shape: forma,
+                        child: InkWell(
+                          customBorder: forma,
+                          onTap: widget.habilitado && isEnabled
+                              ? () => _selectDate(date)
+                              : null,
+                          child: Center(
+                            child: Text(
+                              '$dayNumber',
+                              style: theme.bodyMedium.copyWith(
+                                color: isSelected
+                                    ? theme.info
+                                    : isGenerated
+                                        ? primary
+                                        : isEnabled
+                                            ? theme.primaryText
+                                            : disabled.withValues(alpha: 0.45),
+                                fontWeight: isSelected
+                                    ? FontWeight.w700
+                                    : FontWeight.normal,
+                              ),
                             ),
                           ),
                         ),
@@ -320,10 +378,57 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
                   );
                 },
               ),
+              if (_multiple) ...[
+                const Divider(),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: Wrap(
+                    spacing: 8,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '$dateCount de ${widget.maxDates} fechas',
+                        style: theme.bodySmall,
+                      ),
+                      if (widget.onRepeatWeekly != null)
+                        OutlinedButton(
+                          onPressed: widget.habilitado &&
+                                  _hasDate &&
+                                  widget.onClearRepeat == null
+                              ? widget.onRepeatWeekly
+                              : null,
+                          child: const Text('Repetir cada semana'),
+                        ),
+                      TextButton(
+                        onPressed: widget.habilitado && _hasDate
+                            ? () => widget.onDatesChanged!({})
+                            : null,
+                        child: const Text('Limpiar'),
+                      ),
+                    ],
+                  ),
+                ),
+                if (widget.onClearRepeat != null)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Wrap(
+                      spacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text('Hasta fin de mes', style: theme.bodySmall),
+                        TextButton(
+                          onPressed:
+                              widget.habilitado ? widget.onClearRepeat : null,
+                          child: const Text('Quitar repetición'),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
             ],
           ),
         ),
-        if (_showValidationErrors && _selectedDate == null) ...[
+        if (_showValidationErrors && !_hasDate) ...[
           const SizedBox(height: 4),
           Text(
             'Seleccione una fecha.',
@@ -351,7 +456,7 @@ class FechaHoraSolicitudWidgetState extends State<FechaHoraSolicitudWidget> {
               context,
               InputDecoration(
                 hintText: '9:30am',
-                errorText: _showValidationErrors || _timeError != null
+                errorText: _showTimeValidationErrors || _timeError != null
                     ? _timeError ??
                         (_timeController.text.isEmpty
                             ? 'Escriba la hora. Ejemplo: $_ejemplosHoraValidos.'

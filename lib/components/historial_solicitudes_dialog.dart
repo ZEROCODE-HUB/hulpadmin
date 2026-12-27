@@ -99,6 +99,8 @@ class _HistorialSolicitudesDialogState
     if (nombreCompleto != null && nombreCompleto.isNotEmpty) {
       return nombreCompleto;
     }
+    final completo = solicitud.proveedorNombreCompleto?.trim();
+    if (completo != null && completo.isNotEmpty) return completo;
     return [solicitud.proveedorNombres, solicitud.proveedorApellidos]
         .whereType<String>()
         .map((parte) => parte.trim())
@@ -243,7 +245,7 @@ class _HistorialSolicitudesDialogState
     final seleccionable = _puedeSeleccionar(solicitud);
     final seleccionada = _seleccionada != null &&
         _seleccionada!.solicitudId == solicitud.solicitudId;
-    final estado = solicitud.estadoSolicitud;
+    final estado = solicitud.estadoOperativo;
     final foreground = solicitudStatusForegroundColor(estado);
     final background = solicitudStatusBackgroundColor(estado);
 
@@ -498,7 +500,7 @@ class _HistorialSolicitudesDialogState
                   hulpModalCloseButton(
                     text: 'Cancelar',
                     onPressed: () => Navigator.of(context).pop(),
-                    ),
+                  ),
                   hulpModalPrimaryButton(
                     context: context,
                     text: 'Usar solicitud',

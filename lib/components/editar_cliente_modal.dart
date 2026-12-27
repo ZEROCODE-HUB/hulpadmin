@@ -1,3 +1,4 @@
+import '/flutter_flow/nombre_completo.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart' show FunctionException;
@@ -26,7 +27,7 @@ class EditarClienteModal extends StatefulWidget {
   final bool abrirEnFacturacion;
   final DireccionesClienteRepository? repository;
   final Future<void> Function(
-      String telefono, String correo, String nombres, String apellidos)? guardarContacto;
+      String telefono, String correo, String nombreCompleto)? guardarContacto;
   final Widget Function(ValueChanged<Coordenadas?> onCambio)? mapaBuilder;
   @override
   State<EditarClienteModal> createState() => _EditarClienteModalState();
@@ -45,10 +46,8 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
       TextEditingController(text: widget.perfil.telefono ?? '');
   late final correo =
       TextEditingController(text: widget.perfil.correoElectronico ?? '');
-  late final nombresCliente =
-      TextEditingController(text: widget.perfil.nombres ?? '');
-  late final apellidosCliente =
-      TextEditingController(text: widget.perfil.apellidos ?? '');
+  late final nombreCompletoCliente =
+      TextEditingController(text: widget.perfil.nombreVisible);
   final nombre = TextEditingController(),
       direccion = TextEditingController(),
       complemento = TextEditingController(),
@@ -64,16 +63,14 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
   bool nuevo = false, cargando = true, guardando = false, cambiado = false;
   int tab = 0, revisionMapa = 0;
   String? error, aviso;
-  String get contactoActual =>
-      jsonEncode([
+  String get contactoActual => jsonEncode([
         telefono.text.trim(),
         correo.text.trim(),
-        nombresCliente.text.trim(),
-        apellidosCliente.text.trim(),
+        normalizarNombreCompleto(nombreCompletoCliente.text),
       ]);
   bool get nombreCambiado =>
-      nombresCliente.text.trim() != (widget.perfil.nombres ?? '').trim() ||
-      apellidosCliente.text.trim() != (widget.perfil.apellidos ?? '').trim();
+      normalizarNombreCompleto(nombreCompletoCliente.text) !=
+      widget.perfil.nombreVisible;
   String get direccionActual => jsonEncode([
         tipo,
         nombre.text.trim(),
@@ -99,8 +96,7 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
     for (final c in [
       telefono,
       correo,
-      nombresCliente,
-      apellidosCliente,
+      nombreCompletoCliente,
       nombre,
       direccion,
       complemento,
@@ -124,8 +120,7 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
     for (final c in [
       telefono,
       correo,
-      nombresCliente,
-      apellidosCliente,
+      nombreCompletoCliente,
       nombre,
       direccion,
       complemento,
@@ -202,8 +197,7 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
       final a = jsonDecode(contactoInicial) as List;
       telefono.text = a[0] as String;
       correo.text = a[1] as String;
-      nombresCliente.text = a[2] as String;
-      apellidosCliente.text = a[3] as String;
+      nombreCompletoCliente.text = a[2] as String;
     } else if (tab == 1) {
       _seleccionar(seleccion);
     } else {
@@ -282,9 +276,7 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
       key: _formFe,
       inicial: inicial,
       nombreContacto: nombreClienteVisible(
-        [widget.perfil.nombres, widget.perfil.apellidos]
-            .whereType<String>()
-            .join(' '),
+        widget.perfil.nombreVisible,
       ),
       correoContacto: correo.text,
       ciudades: ciudades.map((c) => c.nombre).whereType<String>().toList(),
@@ -323,7 +315,7 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
     try {
       if (widget.guardarContacto != null) {
         await widget.guardarContacto!(telefono.text.trim(), correo.text.trim(),
-            nombresCliente.text.trim(), apellidosCliente.text.trim());
+            normalizarNombreCompleto(nombreCompletoCliente.text));
       } else {
         final ciudadPerfil = widget.perfil.ciudad?.trim() ?? '';
         await actualizarClienteSolicitud(
@@ -332,8 +324,9 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
             correoElectronico: correo.text.trim(),
             direccion: widget.perfil.direccion ?? '',
             ciudad: ciudadPerfil,
-            nombres: nombreCambiado ? nombresCliente.text.trim() : null,
-            apellidos: nombreCambiado ? apellidosCliente.text.trim() : null,
+            nombreCompleto: nombreCambiado
+                ? normalizarNombreCompleto(nombreCompletoCliente.text)
+                : null,
             soloContacto: true);
       }
       if (!mounted) return;
@@ -342,8 +335,8 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
       widget.perfil.correoElectronico =
           correo.text.trim().isEmpty ? null : correo.text.trim();
       if (nombreCambiado) {
-        widget.perfil.nombres = nombresCliente.text.trim();
-        widget.perfil.apellidos = apellidosCliente.text.trim();
+        widget.perfil.nombreCompleto =
+            normalizarNombreCompleto(nombreCompletoCliente.text);
       }
       cambiado = true;
       Navigator.of(context).pop(true);
@@ -507,44 +500,34 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
   Widget _contacto() => Form(
       key: contactoForm,
       child: LayoutBuilder(builder: (context, constraints) {
-        final fields = [
-          _campo('Nombres', nombresCliente, hint: 'Nombres', validator: (v) {
-            if (nombreCambiado && (v?.trim().isEmpty ?? true)) {
-              return 'Ingresa los nombres del cliente.';
-            }
+        final campoTelefono = _campo('Teléfono', telefono, hint: 'Teléfono');
+        final campoCorreo = _campo('Correo electrónico', correo,
+            hint: 'Correo electrónico', validator: (v) {
+          final text = v?.trim() ?? '';
+          if (text.isEmpty &&
+              (widget.perfil.correoElectronico?.trim().isEmpty ?? true)) {
             return null;
-          }),
-          _campo('Apellidos', apellidosCliente, hint: 'Apellidos'),
-          _campo('Teléfono', telefono, hint: 'Teléfono'),
-          _campo('Correo electrónico', correo, hint: 'Correo electrónico',
-              validator: (v) {
-            final text = v?.trim() ?? '';
-            if (text.isEmpty &&
-                (widget.perfil.correoElectronico?.trim().isEmpty ?? true))
-              return null;
-            if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(text))
-              return 'Ingresa un correo electrónico válido.';
-            return null;
-          }),
-        ];
+          }
+          if (!RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(text)) {
+            return 'Ingresa un correo electrónico válido.';
+          }
+          return null;
+        });
         return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           const Text('Datos del cliente',
               style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
           const SizedBox(height: 18),
-          if (constraints.maxWidth < 520)
-            ...fields
-          else ...[
+          _campo('Nombre completo *', nombreCompletoCliente,
+              hint: 'Nombre completo', validator: validarNombreCompleto),
+          if (constraints.maxWidth < 520) ...[
+            campoTelefono,
+            campoCorreo,
+          ] else
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: fields[0]),
+              Expanded(child: campoTelefono),
               const SizedBox(width: 16),
-              Expanded(child: fields[1])
+              Expanded(child: campoCorreo),
             ]),
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: fields[2]),
-              const SizedBox(width: 16),
-              Expanded(child: fields[3])
-            ]),
-          ],
           const SizedBox(height: 10),
           const Text(
               'Las direcciones se administran en la pestaña Direcciones.',
@@ -749,8 +732,7 @@ class _EditarClienteModalState extends State<EditarClienteModal> {
 
   @override
   Widget build(BuildContext context) {
-    final nombreCliente =
-        nombreClienteDePerfil(widget.perfil.nombres, widget.perfil.apellidos);
+    final nombreCliente = nombreClienteVisible(widget.perfil.nombreVisible);
     final origen =
         widget.perfil.usuarioExterno == true ? 'Externo' : 'Aplicativo';
     return WillPopScope(

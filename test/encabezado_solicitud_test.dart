@@ -38,6 +38,41 @@ void main() {
     expect(aviso('Factura registrada'), findsOneWidget);
   });
 
+  testWidgets('el ticket permite desmarcar y se bloquea al guardar',
+      (tester) async {
+    var desmarcados = 0;
+    var marcas = 0;
+    Future<void> montar({required bool guardando}) => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: TicketFacturacion(
+                numero: '#1201',
+                facturado: true,
+                guardando: guardando,
+                onFacturar: () => marcas++,
+                onDesmarcar: () => desmarcados++,
+              ),
+            ),
+          ),
+        );
+
+    await montar(guardando: false);
+    expect(
+      find.byWidgetPredicate((widget) =>
+          widget is Semantics &&
+          widget.properties.tooltip == 'Desmarcar facturación'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('#1201'));
+    expect(desmarcados, 1);
+    expect(marcas, 0);
+
+    await montar(guardando: true);
+    await tester.tap(find.text('#1201'));
+    expect(desmarcados, 1);
+    expect(marcas, 0);
+  });
+
   for (final width in [320.0, 1200.0]) {
     testWidgets('ticket y estado visibles en encabezado a $width px',
         (tester) async {

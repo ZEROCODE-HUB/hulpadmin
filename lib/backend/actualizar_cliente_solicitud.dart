@@ -21,8 +21,7 @@ Future<void> actualizarClienteSolicitud({
   required String correoElectronico,
   required String direccion,
   required String ciudad,
-  String? nombres,
-  String? apellidos,
+  String? nombreCompleto,
   bool soloContacto = false,
 }) async {
   try {
@@ -34,8 +33,7 @@ Future<void> actualizarClienteSolicitud({
         'correoElectronico': correoElectronico,
         'direccion': direccion,
         'ciudad': ciudad,
-        if (nombres != null) 'nombres': nombres,
-        if (apellidos != null) 'apellidos': apellidos,
+        if (nombreCompleto != null) 'nombre_completo': nombreCompleto,
         if (soloContacto) 'soloContacto': true,
       },
     );

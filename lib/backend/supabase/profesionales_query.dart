@@ -139,6 +139,46 @@ Future<List<VwProfesionalesCompletoRow>> consultarProfesionales({
   return filas;
 }
 
+/// Consulta ligera para la tabla de revisión de registros.
+///
+/// `vw_profesionales_completo` también expone varias métricas calculadas con
+/// subconsultas por proveedor. Esta tabla sólo necesita datos de identificación,
+/// estado, ciudad y categoría; proyectar esas columnas evita pedir y calcular
+/// las métricas que aquí no se muestran.
+Future<List<VwProfesionalesCompletoRow>> consultarProfesionalesRegistro({
+  String? verificado,
+  String busqueda = '',
+}) async {
+  final termino = limpiarTerminoBusqueda(busqueda);
+  final filas = <VwProfesionalesCompletoRow>[];
+
+  for (var pagina = 0; pagina < _maximoPaginas; pagina++) {
+    var query = SupaFlow.client.from(_vistaProfesionales).select(
+          'profesional_id,nombre_completo,fecha_registro,ultimo_acceso,'
+          'verificado,servicio_id,categoria_nombre,ciudad',
+        );
+
+    if (verificado != null && verificado.isNotEmpty) {
+      query = query.eq('verificado', verificado);
+    }
+    if (termino.isNotEmpty) {
+      query = query.or(filtroBusquedaProfesionales(termino));
+    }
+
+    final desde = pagina * _tamanoPagina;
+    final lote = await query
+        .order('fecha_registro', ascending: false)
+        .order('profesional_id', ascending: true)
+        .order('servicio_id', ascending: true)
+        .range(desde, desde + _tamanoPagina - 1);
+
+    filas.addAll(lote.map(VwProfesionalesCompletoRow.new));
+    if (lote.length < _tamanoPagina) break;
+  }
+
+  return filas;
+}
+
 /// Deja una sola fila por proveedor, preservando el orden de entrada.
 List<VwProfesionalesCompletoRow> porProveedor(
   List<VwProfesionalesCompletoRow> filas,

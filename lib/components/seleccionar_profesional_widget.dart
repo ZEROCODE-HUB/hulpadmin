@@ -94,8 +94,7 @@ class _SeleccionarProfesionalWidgetState
       servicioId: widget.servicioId,
     );
     return porProveedor(profesionales).toList()
-      ..sort((a, b) => (a.nombres ?? a.nombreCompleto ?? '')
-          .compareTo(b.nombres ?? b.nombreCompleto ?? ''));
+      ..sort((a, b) => a.nombreVisible.compareTo(b.nombreVisible));
   }
 
   List<VwProfesionalesCompletoRow> _filtrar(
@@ -156,24 +155,27 @@ class _SeleccionarProfesionalWidgetState
                   child: TextFormField(
                     controller: _buscarController,
                     onChanged: (valor) => setState(() => _busqueda = valor),
-                    decoration: decorarInputHulp(context, InputDecoration(
-                      hintText: 'Buscar por nombre o correo',
-                      prefixIcon: Icon(Icons.search, color: tema.secondaryText),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12.0),
-                        borderSide: BorderSide(color: tema.alternate),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12.0),
-                        borderSide: BorderSide(color: tema.alternate),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(12.0),
-                        borderSide: BorderSide(color: tema.primary),
-                      ),
-                      contentPadding: EdgeInsetsDirectional.fromSTEB(
-                          12.0, 12.0, 12.0, 12.0),
-                    )),
+                    decoration: decorarInputHulp(
+                        context,
+                        InputDecoration(
+                          hintText: 'Buscar por nombre o correo',
+                          prefixIcon:
+                              Icon(Icons.search, color: tema.secondaryText),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12.0),
+                            borderSide: BorderSide(color: tema.alternate),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12.0),
+                            borderSide: BorderSide(color: tema.alternate),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12.0),
+                            borderSide: BorderSide(color: tema.primary),
+                          ),
+                          contentPadding: EdgeInsetsDirectional.fromSTEB(
+                              12.0, 12.0, 12.0, 12.0),
+                        )),
                     style: tema.bodyMedium.override(
                       font: GoogleFonts.inter(),
                       letterSpacing: 0.0,
@@ -187,8 +189,7 @@ class _SeleccionarProfesionalWidgetState
                     child: FutureBuilder<List<VwProfesionalesCompletoRow>>(
                       future: _consulta,
                       builder: (context, snapshot) {
-                        if (snapshot.connectionState !=
-                            ConnectionState.done) {
+                        if (snapshot.connectionState != ConnectionState.done) {
                           return Center(
                             child: Padding(
                               padding: EdgeInsets.all(24.0),
@@ -196,8 +197,8 @@ class _SeleccionarProfesionalWidgetState
                                 width: 40.0,
                                 height: 40.0,
                                 child: CircularProgressIndicator(
-                                  valueColor:
-                                      AlwaysStoppedAnimation<Color>(tema.primary),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                      tema.primary),
                                 ),
                               ),
                             ),
@@ -221,9 +222,9 @@ class _SeleccionarProfesionalWidgetState
                                     (widget.servicioId?.isEmpty ?? true)
                                 ? 'La solicitud debe tener ciudad y servicio para asignar un profesional.'
                                 : _busqueda.trim().isEmpty
-                                ? 'No hay profesionales disponibles para este servicio en la ciudad de la solicitud. '
-                                    'Puedes finalizar la solicitud sin asignar profesional.'
-                                : 'Ningún profesional disponible coincide con la búsqueda.',
+                                    ? 'No hay profesionales disponibles para este servicio en la ciudad de la solicitud. '
+                                        'Puedes finalizar la solicitud sin asignar profesional.'
+                                    : 'Ningún profesional disponible coincide con la búsqueda.',
                           );
                         }
 
@@ -274,8 +275,7 @@ class _SeleccionarProfesionalWidgetState
                                         children: [
                                           Text(
                                             fila.nombreCompleto ??
-                                                '${fila.nombres ?? ''} ${fila.apellidos ?? ''}'
-                                                    .trim(),
+                                                fila.nombreVisible,
                                             style: tema.bodyMedium.override(
                                               font: GoogleFonts.inter(
                                                   fontWeight: FontWeight.w600),

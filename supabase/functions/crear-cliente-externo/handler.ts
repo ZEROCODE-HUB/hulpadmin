@@ -22,11 +22,16 @@ return async (req: Request) => {
     const body = await req.json();
     const nombre = typeof body.nombre === 'string' ? body.nombre.trim() : '';
     const apellido = typeof body.apellido === 'string' ? body.apellido.trim() : '';
+    const canonico = body.nombre_completo !== undefined;
+    const nombreCompleto = (canonico && typeof body.nombre_completo === 'string'
+      ? body.nombre_completo : canonico ? '' : [nombre, apellido].join(' '))
+      .trim().replace(/\s+/g, ' ');
     let telefono = typeof body.telefono === 'string' ? body.telefono.replace(/\D/g, '') : '';
     if (telefono.length === 10) telefono = '57' + telefono;
     const d = body.direccion;
-    if (!nombre || nombre.length > 200 || !apellido || apellido.length > 200 || !/^573\d{9}$/.test(telefono))
-      return response({ error: 'Ingresa nombre, apellido y celular colombiano de 10 dígitos' }, 400);
+    if ((!canonico && (!nombre || !apellido)) || !nombreCompleto ||
+      [...nombreCompleto].length > 200 || !/^573\d{9}$/.test(telefono))
+      return response({ error: 'Ingresa el nombre completo y un celular colombiano de 10 dígitos' }, 400);
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(body.request_id ?? '') || !d ||
       typeof d.direccion !== 'string' || !d.direccion.trim() || typeof d.ciudad_id !== 'string' || !d.ciudad_id ||
       !['casa','oficina','otra'].includes(d.tipo) || (d.tipo === 'otra' && (typeof d.nombre !== 'string' || !d.nombre.trim())) ||
@@ -62,9 +67,9 @@ return async (req: Request) => {
       if (lookup.data) return response({ ok: true, ...lookup.data });
       return response({ error: 'Ese celular ya tiene una identidad registrada. Revisa el perfil existente.' }, 409);
     }
-    const { data, error } = await admin.rpc('quick_add_finalizar', {
+    const { data, error } = await admin.rpc('quick_add_finalizar_nombre_completo_v1', {
       p_usuario: identidad.id, p_operador: user.id, p_request: identidad.request_id,
-      p_nombre: nombre, p_apellido: apellido, p_telefono: telefono, p_direccion: d,
+      p_nombre_completo: nombreCompleto, p_telefono: telefono, p_direccion: d,
     });
     if (error) {
       // Conservar la identidad para recuperar el alta con el mismo request_id.

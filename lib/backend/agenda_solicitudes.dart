@@ -33,6 +33,7 @@ enum PasoAgenda {
 
 enum ContadorAgenda {
   servicios('Servicios del día'),
+  porConfirmar('Por confirmar'),
   sinProveedor('Sin proveedor'),
   sinPerfil('Sin perfil enviado'),
   sinIniciar('No ha empezado'),
@@ -106,7 +107,8 @@ class FilaAgenda {
     final fin = pasos[PasoAgenda.fin]?.hora;
     return switch (contador) {
       ContadorAgenda.servicios => true,
-      ContadorAgenda.sinProveedor => pendiente,
+      ContadorAgenda.porConfirmar => solicitud.porConfirmar,
+      ContadorAgenda.sinProveedor => pendiente && solicitud.confirmada,
       ContadorAgenda.sinPerfil => aceptada && !perfilEnviado,
       ContadorAgenda.sinIniciar => !finalizada &&
           !estaEnCurso &&

@@ -1,3 +1,4 @@
+import '/flutter_flow/nombre_completo.dart';
 import '../database.dart';
 
 class VwProfesionalesCompletoTable
@@ -28,6 +29,9 @@ class VwProfesionalesCompletoRow extends SupabaseDataRow {
   String? get nombreCompleto => getField<String>('nombre_completo');
   set nombreCompleto(String? value) =>
       setField<String>('nombre_completo', value);
+
+  String get nombreVisible =>
+      nombreCompletoDePerfil(nombreCompleto, nombres, apellidos);
 
   String? get tipoDocumento => getField<String>('tipo_documento');
   set tipoDocumento(String? value) => setField<String>('tipo_documento', value);
