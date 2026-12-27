@@ -1,3 +1,4 @@
+import '/flutter_flow/nombre_completo.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import '/components/hulp_input_decoration.dart';
@@ -42,7 +43,7 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
   final direccionForm = GlobalKey<FormState>();
   final _formFe = GlobalKey<PerfilFeFormState>();
   Map<String, dynamic>? _datosFe;
-  final nombres = TextEditingController(), apellidos = TextEditingController();
+  final nombreCompleto = TextEditingController();
   final documento = TextEditingController(), telefono = TextEditingController();
   final correo = TextEditingController(),
       confirmarCorreo = TextEditingController();
@@ -83,8 +84,7 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
   @override
   void dispose() {
     for (final c in [
-      nombres,
-      apellidos,
+      nombreCompleto,
       documento,
       telefono,
       correo,
@@ -201,8 +201,7 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
       final primera = direcciones.first;
       perfilPendiente = {
         'codigo_pais': '+57',
-        'nombres': nombres.text.trim(),
-        'apellidos': apellidos.text.trim(),
+        'nombre_completo': normalizarNombreCompleto(nombreCompleto.text),
         'tipo_documento': tipoDocumento,
         'numero_documento': documento.text.trim(),
         'pais': pais,
@@ -288,7 +287,8 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
           bool soloNumeros = false,
           bool password = false,
           bool confirmar = false,
-          int? maxLength}) =>
+          int? maxLength,
+          String? Function(String?)? validar}) =>
       Padding(
           padding: const EdgeInsets.only(bottom: 20),
           child:
@@ -301,9 +301,8 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
               controller: c,
               maxLength: maxLength,
               keyboardType: soloNumeros ? TextInputType.phone : null,
-              inputFormatters: soloNumeros
-                  ? [HulpNumericInput.integerFormatter]
-                  : null,
+              inputFormatters:
+                  soloNumeros ? [HulpNumericInput.integerFormatter] : null,
               obscureText:
                   password && (confirmar ? ocultarConfirmar : ocultarClave),
               decoration: decorarInputHulp(
@@ -333,15 +332,15 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
               validator: password
                   ? null
                   : (v) {
-                      final e = _requerido(v);
+                      final e = validar == null ? _requerido(v) : validar(v);
                       if (e != null) return e;
                       if (email &&
                           !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(v!)) {
                         return 'Ingresa un correo válido.';
                       }
                       if (soloNumeros) {
-                        return HulpNumericInput.validateInteger(
-                            v, fieldName: 'el teléfono');
+                        return HulpNumericInput.validateInteger(v,
+                            fieldName: 'el teléfono');
                       }
                       return null;
                     },
@@ -368,7 +367,8 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
         const Text('Datos básicos',
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
         const SizedBox(height: 22),
-        _fila(_dato('Nombres *', nombres), _dato('Apellidos *', apellidos)),
+        _dato('Nombre completo *', nombreCompleto,
+            validar: validarNombreCompleto),
         _fila(
             _opciones(
                 'Tipo de documento *',
@@ -528,8 +528,7 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
                                       fontSize: 22,
                                       fontWeight: FontWeight.w500))),
                           if (tab == 1)
-                            Text(
-                                '${nombres.text.trim()} ${apellidos.text.trim()}',
+                            Text(normalizarNombreCompleto(nombreCompleto.text),
                                 textAlign: TextAlign.center,
                                 style: const TextStyle(
                                     fontSize: 18, fontWeight: FontWeight.w600)),
@@ -563,7 +562,8 @@ class _CrearUsuarioWidgetState extends State<CrearUsuarioWidget> {
                                             key: _formFe,
                                             registro: true,
                                             nombreContacto:
-                                                '${nombres.text.trim()} ${apellidos.text.trim()}',
+                                                normalizarNombreCompleto(
+                                                    nombreCompleto.text),
                                             correoContacto: correo.text,
                                             ciudades: ciudades
                                                 .map((c) => c.nombre)

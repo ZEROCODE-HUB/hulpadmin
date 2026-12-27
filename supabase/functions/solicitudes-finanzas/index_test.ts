@@ -335,6 +335,7 @@ Deno.test('historial combinado consulta fuentes y marcadores para un administrad
   let rol = 'proveedor';
   let confirmadaEn: string | null = '2026-11-08T20:10:00+00:00';
   let conMarcador = true;
+  let conFacturas = true;
   const consultas = new Set<string>();
   globalThis.fetch = (input, init) => {
     const url = new URL(String(input));
@@ -360,7 +361,16 @@ Deno.test('historial combinado consulta fuentes y marcadores para un administrad
         ocurrido_en: '2026-11-08T20:15:00+00:00', origen: 'manual', motivo: 'Seguimiento',
       }] : []));
     }
-    if (recurso === 'solicitud_facturacion') return Promise.resolve(response([]));
+    if (recurso === 'solicitud_facturacion') {
+      return Promise.resolve(response(conFacturas ? [{
+        id: 'primera', facturado_en: '2026-11-08T21:00:00+00:00',
+        facturado_por: actor, desmarcado_en: '2026-11-08T22:00:00+00:00',
+        desmarcado_por: actor, motivo_desmarcado: 'Marcada por error',
+      }, {
+        id: 'segunda', facturado_en: '2026-11-08T23:00:00+00:00',
+        facturado_por: actor, desmarcado_en: null,
+      }] : []));
+    }
     if (recurso === 'solicitud_confirmaciones_whatsapp') {
       assertEquals(url.searchParams.get('solicitud_id'), `eq.${solicitud}`);
       assertEquals(url.searchParams.get('select'), 'confirmado_en');
@@ -400,8 +410,17 @@ Deno.test('historial combinado consulta fuentes y marcadores para un administrad
     });
     assertEquals(revisiones[0].autor, { nombre: 'Equipo Hulp', rol: 'administrador' });
     assertEquals(revisiones[0].autor_id, undefined);
+    assertEquals(eventos.slice(3).map((evento: { id: string; accion: string }) =>
+      [evento.id, evento.accion]), [
+      ['factura:primera', 'facturar'],
+      ['factura:segunda', 'facturar'],
+      ['factura-desmarcada:primera', 'desmarcar_factura'],
+    ]);
+    assertEquals(eventos[5].detalles, { motivo: 'Marcada por error' });
+    assertEquals(eventos[5].autor, { nombre: 'Equipo Hulp', rol: 'administrador' });
     confirmadaEn = null;
     conMarcador = false;
+    conFacturas = false;
     const pendiente = await consultar(solicitud);
     assertEquals(pendiente.status, 200);
     assertEquals((await pendiente.json()).eventos, [eventos[0]]);

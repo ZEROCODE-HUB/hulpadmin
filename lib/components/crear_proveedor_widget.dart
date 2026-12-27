@@ -1,3 +1,4 @@
+import '/flutter_flow/nombre_completo.dart';
 import '/components/modal_con_encabezado_fijo.dart';
 import '/backend/supabase/supabase.dart';
 import '/components/notificacion2_widget.dart';
@@ -44,9 +45,6 @@ class _CrearProveedorWidgetState extends State<CrearProveedorWidget> {
 
     _model.nombreTextController ??= TextEditingController();
     _model.nombreFocusNode ??= FocusNode();
-
-    _model.apellidoTextController ??= TextEditingController();
-    _model.apellidoFocusNode ??= FocusNode();
 
     _model.direccionTextController ??= TextEditingController();
     _model.direccionFocusNode ??= FocusNode();
@@ -171,7 +169,7 @@ class _CrearProveedorWidgetState extends State<CrearProveedorWidget> {
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      'Nombres del proveedor *',
+                                      'Nombre completo *',
                                       style: FlutterFlowTheme.of(context)
                                           .bodyMedium
                                           .override(
@@ -235,7 +233,7 @@ class _CrearProveedorWidgetState extends State<CrearProveedorWidget> {
                                                                 .labelMedium
                                                                 .fontStyle,
                                                       ),
-                                              hintText: 'Nombres',
+                                              hintText: 'Nombre completo',
                                               hintStyle:
                                                   FlutterFlowTheme.of(context)
                                                       .labelMedium
@@ -338,186 +336,7 @@ class _CrearProveedorWidgetState extends State<CrearProveedorWidget> {
                                         cursorColor:
                                             FlutterFlowTheme.of(context)
                                                 .primaryText,
-                                        validator: _model
-                                            .nombreTextControllerValidator
-                                            .asValidator(context),
-                                      ),
-                                    ),
-                                  ].divide(SizedBox(height: 8.0)),
-                                ),
-                              ),
-                              Flexible(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.max,
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      ' ',
-                                      style: FlutterFlowTheme.of(context)
-                                          .bodyMedium
-                                          .override(
-                                            font: GoogleFonts.inter(
-                                              fontWeight: FontWeight.normal,
-                                              fontStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontStyle,
-                                            ),
-                                            fontSize: 16.0,
-                                            letterSpacing: 0.0,
-                                            fontWeight: FontWeight.normal,
-                                            fontStyle:
-                                                FlutterFlowTheme.of(context)
-                                                    .bodyMedium
-                                                    .fontStyle,
-                                          ),
-                                    ),
-                                    Container(
-                                      width: double.infinity,
-                                      child: TextFormField(
-                                        controller:
-                                            _model.apellidoTextController,
-                                        focusNode: _model.apellidoFocusNode,
-                                        autofocus: false,
-                                        obscureText: false,
-                                        decoration: decorarInputHulp(
-                                            context,
-                                            InputDecoration(
-                                              isDense: true,
-                                              labelStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .labelMedium
-                                                      .override(
-                                                        font: GoogleFonts.inter(
-                                                          fontWeight:
-                                                              FlutterFlowTheme.of(
-                                                                      context)
-                                                                  .labelMedium
-                                                                  .fontWeight,
-                                                          fontStyle:
-                                                              FlutterFlowTheme.of(
-                                                                      context)
-                                                                  .labelMedium
-                                                                  .fontStyle,
-                                                        ),
-                                                        letterSpacing: 0.0,
-                                                        fontWeight:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .labelMedium
-                                                                .fontWeight,
-                                                        fontStyle:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .labelMedium
-                                                                .fontStyle,
-                                                      ),
-                                              hintText: 'Apellidos',
-                                              hintStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .labelMedium
-                                                      .override(
-                                                        font: GoogleFonts.inter(
-                                                          fontWeight:
-                                                              FlutterFlowTheme.of(
-                                                                      context)
-                                                                  .labelMedium
-                                                                  .fontWeight,
-                                                          fontStyle:
-                                                              FlutterFlowTheme.of(
-                                                                      context)
-                                                                  .labelMedium
-                                                                  .fontStyle,
-                                                        ),
-                                                        color:
-                                                            Color(0xFF8A8A8A),
-                                                        fontSize: 16.0,
-                                                        letterSpacing: 0.0,
-                                                        fontWeight:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .labelMedium
-                                                                .fontWeight,
-                                                        fontStyle:
-                                                            FlutterFlowTheme.of(
-                                                                    context)
-                                                                .labelMedium
-                                                                .fontStyle,
-                                                      ),
-                                              enabledBorder: OutlineInputBorder(
-                                                borderSide: BorderSide(
-                                                  color: FlutterFlowTheme.of(
-                                                          context)
-                                                      .alternate,
-                                                  width: 0.5,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(8.0),
-                                              ),
-                                              focusedBorder: OutlineInputBorder(
-                                                borderSide: BorderSide(
-                                                  color: FlutterFlowTheme.of(
-                                                          context)
-                                                      .alternate,
-                                                  width: 0.5,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(8.0),
-                                              ),
-                                              errorBorder: OutlineInputBorder(
-                                                borderSide: BorderSide(
-                                                  color: FlutterFlowTheme.of(
-                                                          context)
-                                                      .error,
-                                                  width: 0.5,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(8.0),
-                                              ),
-                                              focusedErrorBorder:
-                                                  OutlineInputBorder(
-                                                borderSide: BorderSide(
-                                                  color: FlutterFlowTheme.of(
-                                                          context)
-                                                      .error,
-                                                  width: 0.5,
-                                                ),
-                                                borderRadius:
-                                                    BorderRadius.circular(8.0),
-                                              ),
-                                              filled: true,
-                                              fillColor: Color(0xFFFBFAF9),
-                                            )),
-                                        style: FlutterFlowTheme.of(context)
-                                            .bodyMedium
-                                            .override(
-                                              font: GoogleFonts.inter(
-                                                fontWeight:
-                                                    FlutterFlowTheme.of(context)
-                                                        .bodyMedium
-                                                        .fontWeight,
-                                                fontStyle:
-                                                    FlutterFlowTheme.of(context)
-                                                        .bodyMedium
-                                                        .fontStyle,
-                                              ),
-                                              fontSize: 16.0,
-                                              letterSpacing: 0.0,
-                                              fontWeight:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontWeight,
-                                              fontStyle:
-                                                  FlutterFlowTheme.of(context)
-                                                      .bodyMedium
-                                                      .fontStyle,
-                                            ),
-                                        cursorColor:
-                                            FlutterFlowTheme.of(context)
-                                                .primaryText,
-                                        validator: _model
-                                            .apellidoTextControllerValidator
-                                            .asValidator(context),
+                                        validator: validarNombreCompleto,
                                       ),
                                     ),
                                   ].divide(SizedBox(height: 8.0)),
@@ -3033,9 +2852,8 @@ class _CrearProveedorWidgetState extends State<CrearProveedorWidget> {
 
                                 await UsuariosTable().insert({
                                   'id': _model.creado,
-                                  'nombres': _model.nombreTextController.text,
-                                  'apellidos':
-                                      _model.apellidoTextController.text,
+                                  'nombre_completo': normalizarNombreCompleto(
+                                      _model.nombreTextController!.text),
                                   'rol': 'proveedor',
                                   'tipo_documento': _model.tipodocumentoValue,
                                   'numero_documento':
@@ -3059,8 +2877,8 @@ class _CrearProveedorWidgetState extends State<CrearProveedorWidget> {
                                   'tipo_cuenta': _model.tipocuentaValue,
                                   'numero_cuenta':
                                       _model.numerocuentaTextController.text,
-                                  'nombre_titular':
-                                      '${_model.nombreTextController.text} ${_model.apellidoTextController.text}',
+                                  'nombre_titular': normalizarNombreCompleto(
+                                      _model.nombreTextController!.text),
                                 });
                                 for (int loop1Index = 0;
                                     loop1Index < _model.serviciosid.length;

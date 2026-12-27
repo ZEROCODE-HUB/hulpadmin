@@ -1,6 +1,8 @@
+import '/flutter_flow/nombre_completo.dart';
 import '/flutter_flow/solicitud_status_helpers.dart';
 import '/components/modal_con_encabezado_fijo.dart';
 import '/components/documentos_proveedor.dart';
+import '/backend/registro_proveedor_revision.dart';
 import '/backend/supabase/supabase.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 import '/flutter_flow/tipo_documento.dart';
@@ -18,14 +20,12 @@ import 'package:flutter/material.dart';
 import '/components/hulp_input_decoration.dart';
 import '/components/hulp_numeric_input.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'detalle_proveedor_model.dart';
+import 'registro_detalle_proveedor.dart';
 export 'detalle_proveedor_model.dart';
 
-/// REQ-002 v2.0.0 — Página dedicada que reemplaza al pop-up
-/// `InformacionProveedorWidget`. La lógica de datos y los helpers de documentos
-/// se conservan idénticos a la versión v1.0.0; solo cambia la presentación.
+/// Ficha operativa del proveedor y su inscripción.
 class DetalleProveedorWidget extends StatefulWidget {
   const DetalleProveedorWidget({
     super.key,
@@ -45,8 +45,14 @@ class DetalleProveedorWidget extends StatefulWidget {
   State<DetalleProveedorWidget> createState() => _DetalleProveedorWidgetState();
 }
 
-class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
+class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget>
+    with SingleTickerProviderStateMixin {
   late DetalleProveedorModel _model;
+  late final TabController _pestanas;
+  final _scrollFicha = ScrollController();
+  Future<RegistroProveedorRevision?>? _registroFuture;
+  Future<String?>? _hojaVidaFuture;
+  Future<CuentasBancariasRow?>? _cuentaFuture;
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
 
@@ -66,6 +72,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
   @override
   void initState() {
     super.initState();
+    _pestanas = TabController(length: 4, vsync: this);
     _model = createModel(context, () => DetalleProveedorModel());
     _cargarCiudades();
     WidgetsBinding.instance.addPostFrameCallback((_) => safeSetState(() {}));
@@ -73,8 +80,21 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
 
   @override
   void dispose() {
+    _scrollFicha.dispose();
+    _pestanas.dispose();
     _model.dispose();
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant DetalleProveedorWidget oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.proveedorId != widget.proveedorId) {
+      _registroFuture = null;
+      _hojaVidaFuture = null;
+      _cuentaFuture = null;
+      _pestanas.index = 0;
+    }
   }
 
   /// Ciudades en las que opera Hulp, para no dejar escribirlas a mano.
@@ -163,7 +183,8 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
   /// Vista previa pequena del documento, para saber que se esta reemplazando
   /// o borrando antes de hacerlo. Los PDF y ofimaticos no se pueden pintar:
   /// para esos va un icono segun la extension.
-  Widget _miniatura(BuildContext ctx, String? valor) {
+  Widget _miniatura(BuildContext ctx, String? valor,
+      {String bucket = kBucketDocumentosPrivados}) {
     const lado = 44.0;
     Widget marco(Widget hijo) => ClipRRect(
           borderRadius: BorderRadius.circular(8),
@@ -193,9 +214,9 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
     }
 
     return marco(FutureBuilder<String?>(
-      future: resolverUrlDocumento(valor),
+      future: resolverUrlDocumento(valor, bucketPrivado: bucket),
       builder: (_, snap) {
-        if (!snap.hasData || snap.data == null) {
+        if (snap.connectionState != ConnectionState.done) {
           return const Center(
             child: SizedBox(
               width: 16,
@@ -203,6 +224,9 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
               child: CircularProgressIndicator(strokeWidth: 2),
             ),
           );
+        }
+        if (snap.data == null) {
+          return const Icon(Icons.description_outlined, size: 20);
         }
         return Image.network(
           snap.data!,
@@ -282,7 +306,8 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
       bool requiredField = false,
       bool soloEnteros = false,
       bool rutNit = false,
-      TextInputType? keyboard}) {
+      TextInputType? keyboard,
+      String? Function(String?)? validar}) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -307,6 +332,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
                   : null,
           enabled: !saving,
           validator: (v) {
+            if (validar != null) return validar(v);
             if (requiredField && (v == null || v.trim().isEmpty)) {
               return 'Campo obligatorio';
             }
@@ -576,11 +602,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
 
   /// REQ-007: pop-up para editar "Facturación" (cuentas_bancarias + RUT).
   void _editFacturacionDialog(
-      BuildContext context, UsuariosRow? usuario) async {
-    final rows = await CuentasBancariasTable().querySingleRow(
-      queryFn: (q) => q.eqOrNull('usuario_id', widget.proveedorId),
-    );
-    final cuenta = rows.isNotEmpty ? rows.first : null;
+      BuildContext context, UsuariosRow usuario, CuentasBancariasRow? cuenta) {
     final entidadCtrl =
         TextEditingController(text: cuenta?.entidadBancaria ?? '');
     final tipoCtrl = TextEditingController(text: cuenta?.tipoCuenta ?? '');
@@ -599,9 +621,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
         _dialogField(ctx, 'Tipo de cuenta', tipoCtrl, saving: saving),
         const SizedBox(height: 14),
         _dialogField(ctx, 'Número de cuenta', numCtrl,
-            saving: saving,
-            keyboard: TextInputType.number,
-            soloEnteros: true),
+            saving: saving, keyboard: TextInputType.number, soloEnteros: true),
         const SizedBox(height: 14),
         _dialogField(ctx, 'RUT', rutCtrl, saving: saving, rutNit: true),
       ],
@@ -620,8 +640,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
               tipoCtrl.text.trim().isNotEmpty ||
               numCtrl.text.trim().isNotEmpty;
           if (hasAny) {
-            final titular =
-                '${usuario?.nombres ?? ''} ${usuario?.apellidos ?? ''}'.trim();
+            final titular = usuario.nombreVisible;
             await CuentasBancariasTable().insert({
               'usuario_id': widget.proveedorId,
               'entidad_bancaria': entidadCtrl.text.trim(),
@@ -635,6 +654,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
           data: {'registro_tributario': rutCtrl.text.trim()},
           matchingRows: (r) => r.eqOrNull('id', widget.proveedorId),
         );
+        _cuentaFuture = null;
       },
     );
   }
@@ -706,8 +726,8 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
 
   /// REQ-007: pop-up para editar "Datos del cliente" (encabezado) + foto.
   void _editDatosClienteDialog(BuildContext context, UsuariosRow? usuario) {
-    final nombresCtrl = TextEditingController(text: usuario?.nombres ?? '');
-    final apellidosCtrl = TextEditingController(text: usuario?.apellidos ?? '');
+    final nombresCtrl =
+        TextEditingController(text: usuario?.nombreVisible ?? '');
     final telCtrl = TextEditingController(text: usuario?.telefono ?? '');
     final ciudadCtrl = TextEditingController(text: usuario?.ciudad ?? '');
     final igCtrl = TextEditingController(
@@ -852,11 +872,8 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        _dialogField(ctx, 'Nombres *', nombresCtrl,
-                            saving: saving, requiredField: true),
-                        const SizedBox(height: 14),
-                        _dialogField(ctx, 'Apellidos *', apellidosCtrl,
-                            saving: saving, requiredField: true),
+                        _dialogField(ctx, 'Nombre completo *', nombresCtrl,
+                            saving: saving, validar: validarNombreCompleto),
                         const SizedBox(height: 14),
                         _dialogField(ctx, 'Teléfono', telCtrl,
                             saving: saving,
@@ -909,9 +926,9 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
                                       setLocal(() => saving = true);
                                       try {
                                         final data = <String, dynamic>{
-                                          'nombres': nombresCtrl.text.trim(),
-                                          'apellidos':
-                                              apellidosCtrl.text.trim(),
+                                          'nombre_completo':
+                                              normalizarNombreCompleto(
+                                                  nombresCtrl.text),
                                           'telefono': telCtrl.text.trim(),
                                           'ciudad': ciudadCtrl.text.trim(),
                                           'redes_sociales': [
@@ -983,7 +1000,6 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
       },
     ).whenComplete(() {
       nombresCtrl.dispose();
-      apellidosCtrl.dispose();
       telCtrl.dispose();
       ciudadCtrl.dispose();
       igCtrl.dispose();
@@ -1271,16 +1287,19 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
   /// eliminar registro y certificaciones). Tipos: jpg/jpeg/png/webp/pdf/docx/
   /// xlsx. Subida múltiple de certificaciones, barra de progreso y error real.
   void _gestionarDocumentosDialog(
-      BuildContext context, UsuariosRow? usuario) async {
+    BuildContext context,
+    UsuariosRow usuario,
+    RegistroProveedorRevision? registro,
+    String? hojaVida,
+  ) async {
     const allowedExt = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'docx', 'xlsx'];
     const formatosHint = 'Formatos: JPG, PNG, WEBP, PDF, DOCX, XLSX';
     final certsInit = await CertificacionesTable().queryRows(
       queryFn: (q) => q.eqOrNull('usuario_id', widget.proveedorId),
     );
     if (!mounted) return;
-    String? cedulaUrl = usuario?.cedula;
-    String? cuentaUrl = usuario?.cuentaBancaria;
-    String? contratoUrl = usuario?.contrato;
+    final anteriores = rutasDocumentosAnteriores(usuario);
+    final actuales = ArchivoRegistroProveedor.actuales(registro, hojaVida);
     final certs = [...certsInit];
     final entidadCtrl = TextEditingController();
     bool cambios = false;
@@ -1441,9 +1460,14 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
             });
           }
 
-          Widget regRow(String label, String? url, String campo, String folder,
-              void Function(String?) set) {
-            final cargado = url != null && url.isNotEmpty;
+          Widget regRow(
+            ArchivoRegistroProveedor documento, {
+            VoidCallback? subir,
+            VoidCallback? eliminar,
+          }) {
+            final label = documento.titulo;
+            final url = documento.ruta;
+            final cargado = documento.disponible;
             final compacto = MediaQuery.sizeOf(ctx).width < 600;
             final detalle = Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1466,27 +1490,26 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
                 ),
               ],
             );
-            final subirButton = TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: FlutterFlowTheme.of(ctx).primary,
-              ),
-              onPressed:
-                  busy ? null : () => subirRegistro(campo, folder, url, set),
-              child: Text(cargado ? 'Reemplazar' : 'Subir',
-                  style: GoogleFonts.inter(fontWeight: FontWeight.w600)),
-            );
-            final eliminarButton = cargado
-                ? IconButton(
-                    tooltip: 'Eliminar',
-                    onPressed:
-                        busy ? null : () => eliminarRegistro(campo, url, set),
-                    icon: Icon(Icons.delete_outline,
-                        size: 20, color: FlutterFlowTheme.of(ctx).error),
-                  )
-                : null;
-            // Se ensena el documento que hay, no solo la palabra «cargado»:
-            // reemplazar o borrar sin ver que se esta tocando es como firmar
-            // a ciegas, y estos son documentos de identidad.
+            final acciones = <Widget>[
+              if (cargado)
+                TextButton(
+                  onPressed: busy ? null : () => mostrarVistaDocumento(ctx,
+                      titulo: label, ruta: url, bucket: documento.bucket),
+                  child: const Text('Abrir'),
+                ),
+              if (subir != null)
+                TextButton(
+                  onPressed: busy ? null : subir,
+                  child: Text(cargado ? 'Reemplazar' : 'Subir'),
+                ),
+              if (eliminar != null)
+                IconButton(
+                  tooltip: 'Eliminar',
+                  onPressed: busy ? null : eliminar,
+                  icon: Icon(Icons.delete_outline,
+                      size: 20, color: FlutterFlowTheme.of(ctx).error),
+                ),
+            ];
             return Padding(
               padding: const EdgeInsets.only(bottom: 10),
               child: Container(
@@ -1502,7 +1525,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
                         children: [
                           Row(
                             children: [
-                              _miniatura(ctx, url),
+                              _miniatura(ctx, url, bucket: documento.bucket),
                               const SizedBox(width: 10),
                               Expanded(child: detalle),
                             ],
@@ -1513,19 +1536,17 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
                             crossAxisAlignment: WrapCrossAlignment.center,
                             spacing: 4,
                             children: [
-                              subirButton,
-                              if (eliminarButton != null) eliminarButton,
+                              ...acciones,
                             ],
                           ),
                         ],
                       )
                     : Row(
                         children: [
-                          _miniatura(ctx, url),
+                          _miniatura(ctx, url, bucket: documento.bucket),
                           const SizedBox(width: 10),
                           Expanded(child: detalle),
-                          subirButton,
-                          if (eliminarButton != null) eliminarButton,
+                              ...acciones,
                         ],
                       ),
               ),
@@ -1634,16 +1655,32 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
                                     fontWeight: FontWeight.w600,
                                     color: FlutterFlowTheme.of(ctx).primary)),
                             const SizedBox(height: 10),
-                            regRow('Cédula', cedulaUrl, 'cedula', 'cedulas',
-                                (v) => cedulaUrl = v),
-                            regRow(
-                                'Cuenta bancaria',
-                                cuentaUrl,
-                                'cuenta_bancaria',
-                                'cuentas',
-                                (v) => cuentaUrl = v),
-                            regRow('Contrato', contratoUrl, 'contrato',
-                                'contratos', (v) => contratoUrl = v),
+                            for (final documento in actuales) regRow(documento),
+                            for (final tipo
+                                in documentosAnterioresProveedor.entries)
+                              if (registro == null ||
+                                  anteriores[tipo.key]?.trim().isNotEmpty == true)
+                                regRow(
+                                  ArchivoRegistroProveedor(
+                                    tipo.value.titulo,
+                                    anteriores[tipo.key],
+                                  ),
+                                  subir: () => subirRegistro(
+                                    tipo.key,
+                                    tipo.value.carpeta,
+                                    anteriores[tipo.key],
+                                    (ruta) => anteriores[tipo.key] = ruta,
+                                  ),
+                                  eliminar: anteriores[tipo.key]
+                                              ?.trim().isNotEmpty ==
+                                          true
+                                      ? () => eliminarRegistro(
+                                            tipo.key,
+                                            anteriores[tipo.key],
+                                            (ruta) => anteriores[tipo.key] = ruta,
+                                          )
+                                      : null,
+                                ),
                             const Divider(height: 28),
                             Text('Certificaciones',
                                 style: GoogleFonts.inter(
@@ -1798,12 +1835,6 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
 
   /// Devuelve el valor solo si es un dato real del backend; null si está
   /// ausente o vacío (para evitar mostrar valores mock/placeholder).
-  String? _valorReal(String? value) {
-    if (value == null) return null;
-    final v = value.trim();
-    return v.isEmpty ? null : v;
-  }
-
   /// Bloque label + valor de solo lectura (Datos básicos / Facturación).
   Widget _infoText(BuildContext context, String label, String? value,
       {Color? valueColor}) {
@@ -1943,9 +1974,11 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
               ),
               Expanded(
                 child: FutureBuilder<List<UsuariosRow>>(
-                  future: UsuariosTable().querySingleRow(
-                    queryFn: (q) => q.eqOrNull('id', widget.proveedorId),
-                  ),
+                  future: widget.proveedorId == null
+                      ? Future.value(const <UsuariosRow>[])
+                      : UsuariosTable().querySingleRow(
+                          queryFn: (q) => q.eq('id', widget.proveedorId!),
+                        ),
                   builder: (context, snapshot) {
                     if (!snapshot.hasData) {
                       return Center(
@@ -1962,8 +1995,13 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
                     }
                     final rows = snapshot.data!;
                     final usuario = rows.isNotEmpty ? rows.first : null;
+                    if (usuario == null) {
+                      return _emptyState(context, Icons.person_off_outlined,
+                          'No se encontró el proveedor.');
+                    }
 
                     return SingleChildScrollView(
+                      controller: _scrollFicha,
                       child: Padding(
                         padding: EdgeInsets.fromLTRB(
                             pagePadding, 16.0, pagePadding, 24.0),
@@ -1974,13 +2012,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
                             const SizedBox(height: 20),
                             _buildHeaderCard(context, usuario),
                             const SizedBox(height: 24),
-                            _buildMiddleRow(context, usuario),
-                            const SizedBox(height: 24),
-                            _buildLowerRow(context, usuario),
-                            const SizedBox(height: 24),
-                            _buildServiciosOfrecidosCard(context),
-                            const SizedBox(height: 24),
-                            _buildHistorial(context),
+                            _buildFichaConPestanas(context, usuario),
                           ],
                         ),
                       ),
@@ -1996,8 +2028,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
   }
 
   Widget _buildTopBar(BuildContext context, UsuariosRow? usuario) {
-    final nombre =
-        '${usuario?.nombres ?? ''} ${usuario?.apellidos ?? ''}'.trim();
+    final nombre = (usuario?.nombreVisible ?? '');
     return ResponsiveToolbarRow(
       breakpoint: 720.0,
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -2068,8 +2099,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
   }
 
   Widget _buildHeaderCard(BuildContext context, UsuariosRow? usuario) {
-    final nombre =
-        '${usuario?.nombres ?? ''} ${usuario?.apellidos ?? ''}'.trim();
+    final nombre = (usuario?.nombreVisible ?? '');
     final activo = usuario?.disponibilidad == true;
     final instagram = usuario?.redesSociales.isNotEmpty == true
         ? usuario!.redesSociales.first
@@ -2349,151 +2379,167 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
     );
   }
 
-  Widget _buildMiddleRow(BuildContext context, UsuariosRow? usuario) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final narrow = constraints.maxWidth < 900;
-        final docs = _buildDocumentosCard(context, usuario);
-        final refs = _buildReferenciasCard(context);
-        if (narrow) {
-          return Column(
-            children: [docs, const SizedBox(height: 24), refs],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(flex: 2, child: docs),
-            const SizedBox(width: 24),
-            Expanded(flex: 1, child: refs),
-          ],
-        );
-      },
+  Widget _buildFichaConPestanas(BuildContext context, UsuariosRow usuario) {
+    final tema = FlutterFlowTheme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TabBar(
+            controller: _pestanas,
+            onTap: (_) => _volverInicioFicha(),
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            labelColor: tema.primary,
+            unselectedLabelColor: tema.secondaryText,
+            indicatorColor: tema.primary,
+            dividerColor: tema.alternate,
+            tabs: const [
+              Tab(text: 'Registro'),
+              Tab(text: 'Documentos'),
+              Tab(text: 'Servicios y referencias'),
+              Tab(text: 'Historial'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 18),
+        ListenableBuilder(
+          listenable: _pestanas,
+          builder: (context, _) => switch (_pestanas.index) {
+            0 => _buildRegistroYDocumentos(context, usuario,
+                soloDocumentos: false),
+            1 =>
+              _buildRegistroYDocumentos(context, usuario, soloDocumentos: true),
+            2 => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildServiciosOfrecidosCard(context),
+                  const SizedBox(height: 18),
+                  _buildReferenciasCard(context),
+                ],
+              ),
+            _ => _buildHistorial(context),
+          },
+        ),
+      ],
     );
   }
 
-  Widget _buildDocumentosCard(BuildContext context, UsuariosRow? usuario) {
-    final cedula = usuario?.cedula;
-    final cuenta = usuario?.cuentaBancaria;
-    final contrato = usuario?.contrato;
-    final uploadDate = usuario?.fechaRegistro;
-    final loadedRegistro = [cedula, cuenta, contrato]
-        .where((u) => u != null && u.isNotEmpty)
-        .length;
+  void _volverInicioFicha() {
+    if (_scrollFicha.hasClients) _scrollFicha.jumpTo(0);
+  }
 
-    return Container(
-      decoration: _cardDecoration,
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          ResponsiveToolbarRow(
-            breakpoint: 560.0,
-            spacing: 12.0,
-            runSpacing: 4.0,
-            children: [
-              _sectionTitle(context, Icons.description_outlined, 'Documentos'),
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE8F5E9),
-                    borderRadius: BorderRadius.circular(20),
+  void _abrirPestana(int indice) {
+    _pestanas.animateTo(indice);
+    _volverInicioFicha();
+  }
+
+  Future<CuentasBancariasRow?> _consultarCuenta(
+      String proveedorId, String? cuentaId) async {
+    final consulta = SupaFlow.client
+        .from('cuentas_bancarias')
+        .select()
+        .eq('usuario_id', proveedorId);
+    final datos =
+        await (cuentaId == null ? consulta : consulta.eq('id', cuentaId))
+            .limit(1)
+            .maybeSingle();
+    return datos == null ? null : CuentasBancariasRow(datos);
+  }
+
+  Widget _buildRegistroYDocumentos(
+    BuildContext context,
+    UsuariosRow usuario, {
+    required bool soloDocumentos,
+  }) {
+    return FutureBuilder<RegistroProveedorRevision?>(
+      future: _registroFuture ??=
+          RegistroProveedorRevision.consultar(usuario.id),
+      builder: (context, registro) {
+        if (registro.connectionState != ConnectionState.done) {
+          return const LinearProgressIndicator();
+        }
+        return FutureBuilder<String?>(
+          future: _hojaVidaFuture ??=
+              RegistroProveedorRevision.consultarHojaVida(usuario.id),
+          builder: (context, hojaVida) {
+            if (hojaVida.connectionState != ConnectionState.done) {
+              return const LinearProgressIndicator();
+            }
+            final documentos = ArchivoRegistroProveedor.delRegistro(
+                usuario, registro.data, hojaVida.data);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (registro.hasError)
+                  const Text('No se pudo consultar el registro del proveedor.'),
+                if (hojaVida.hasError)
+                  const Text('No se pudo consultar la hoja de vida.'),
+                if (soloDocumentos) ...[
+                  DocumentosDetalleProveedor(
+                    documentos: documentos,
+                    pie: TextButton.icon(
+                      onPressed: () =>
+                          _gestionarDocumentosDialog(
+                              context, usuario, registro.data, hojaVida.data),
+                      icon: const Icon(Icons.edit_outlined, size: 16),
+                      label: const Text(
+                          'Gestionar documentos y certificaciones'),
+                    ),
                   ),
-                  child: Text(
-                    '$loadedRegistro/3 cargados',
-                    style: FlutterFlowTheme.of(context).bodySmall.override(
-                          font: GoogleFonts.inter(fontWeight: FontWeight.w600),
-                          fontSize: 12,
-                          letterSpacing: 0,
-                          fontWeight: FontWeight.w600,
-                          color: const Color(0xFF2E7D32),
+                  const SizedBox(height: 18),
+                  Container(
+                    decoration: _cardDecoration,
+                    padding: const EdgeInsets.all(18),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _sectionTitle(context, Icons.workspace_premium_outlined,
+                            'Certificaciones'),
+                        _buildCertificaciones(context),
+                      ],
+                    ),
+                  ),
+                ] else
+                  FutureBuilder<CuentasBancariasRow?>(
+                    future: _cuentaFuture ??= _consultarCuenta(
+                      usuario.id,
+                      registro.data?.datos['cuenta_id'] as String?,
+                    ),
+                    builder: (context, cuenta) => Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (cuenta.connectionState != ConnectionState.done)
+                          const LinearProgressIndicator(),
+                        if (cuenta.hasError)
+                          const Text(
+                              'No se pudo consultar la cuenta bancaria.'),
+                        RegistroDetalleProveedor(
+                          usuario: usuario,
+                          registro: registro.data,
+                          cuenta: cuenta.data,
+                          documentos: documentos,
+                          editarDatos: () =>
+                              _editDatosBasicosDialog(context, usuario),
+                          editarCuenta: cuenta.connectionState ==
+                                      ConnectionState.done &&
+                                  !cuenta.hasError &&
+                                  !registro.hasError
+                              ? () => _editFacturacionDialog(
+                                  context, usuario, cuenta.data)
+                              : null,
+                          verDocumentos: () => _abrirPestana(1),
+                          verReferencias: () => _abrirPestana(2),
                         ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
-              _editIconButton(
-                  context, () => _gestionarDocumentosDialog(context, usuario)),
-            ],
-          ),
-          // Documentos de registro
-          Text(
-            'Documentos de registro',
-            style: FlutterFlowTheme.of(context).bodyMedium.override(
-                  font: GoogleFonts.inter(fontWeight: FontWeight.w600),
-                  fontSize: 16,
-                  letterSpacing: 0,
-                  fontWeight: FontWeight.w600,
-                  color: FlutterFlowTheme.of(context).primary,
-                ),
-          ),
-          const SizedBox(height: 12),
-          if (loadedRegistro == 0)
-            _emptyState(
-              context,
-              Icons.upload_file_outlined,
-              'Este proveedor aún no tiene documentos de registro cargados',
-            )
-          else
-            LayoutBuilder(
-              builder: (context, c) {
-                final isMobile = c.maxWidth < 600;
-                final cards = <Widget>[
-                  if (cedula != null && cedula.isNotEmpty)
-                    TarjetaDocumento(
-                        label: 'Cédula',
-                        url: cedula,
-                        prefijoDescarga: 'cedula',
-                        proveedorId: widget.proveedorId,
-                        fechaSubida: uploadDate),
-                  if (cuenta != null && cuenta.isNotEmpty)
-                    TarjetaDocumento(
-                        label: 'Cuenta bancaria',
-                        url: cuenta,
-                        prefijoDescarga: 'cuenta_bancaria',
-                        proveedorId: widget.proveedorId,
-                        fechaSubida: uploadDate),
-                  if (contrato != null && contrato.isNotEmpty)
-                    TarjetaDocumento(
-                        label: 'Contrato',
-                        url: contrato,
-                        prefijoDescarga: 'contrato',
-                        proveedorId: widget.proveedorId,
-                        fechaSubida: uploadDate),
-                ];
-                if (isMobile) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (int i = 0; i < cards.length; i++) ...[
-                        cards[i],
-                        if (i < cards.length - 1) const SizedBox(height: 12),
-                      ]
-                    ],
-                  );
-                }
-                return filaDocumentos(
-                    cards.map((c) => Expanded(child: c)).toList());
-              },
-            ),
-          const SizedBox(height: 24),
-          // Certificaciones
-          Text(
-            'Certificaciones',
-            style: FlutterFlowTheme.of(context).bodyMedium.override(
-                  font: GoogleFonts.inter(fontWeight: FontWeight.w600),
-                  fontSize: 16,
-                  letterSpacing: 0,
-                  fontWeight: FontWeight.w600,
-                  color: FlutterFlowTheme.of(context).primary,
-                ),
-          ),
-          const SizedBox(height: 12),
-          _buildCertificaciones(context),
-        ],
-      ),
+              ],
+            );
+          },
+        );
+      },
     );
   }
 
@@ -2503,6 +2549,9 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
         queryFn: (q) => q.eqOrNull('usuario_id', widget.proveedorId),
       ),
       builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Text('No se pudieron consultar las certificaciones.');
+        }
         if (!snapshot.hasData) {
           return Center(
             child: SizedBox(
@@ -2532,7 +2581,7 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
               final items = <Widget>[];
               for (int i = 0; i < validCerts.length; i++) {
                 items.add(TarjetaDocumento(
-                  label: validCerts[i].entidadCertificadora,
+                  label: _tituloCertificacion(validCerts[i]),
                   url: validCerts[i].documentoUrl,
                   prefijoDescarga: 'certificacion',
                   proveedorId: validCerts[i].id,
@@ -2552,14 +2601,12 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
                   validCerts.sublist(i, min(i + 3, validCerts.length));
               rows.add(filaDocumentos(
                 slice
-                    .map((cert) => Expanded(
-                          child: TarjetaDocumento(
-                            label: cert.entidadCertificadora,
-                            url: cert.documentoUrl,
-                            prefijoDescarga: 'certificacion',
-                            proveedorId: cert.id,
-                            fechaSubida: cert.createdAt,
-                          ),
+                    .map((cert) => TarjetaDocumento(
+                          label: _tituloCertificacion(cert),
+                          url: cert.documentoUrl,
+                          prefijoDescarga: 'certificacion',
+                          proveedorId: cert.id,
+                          fechaSubida: cert.createdAt,
                         ))
                     .toList(),
               ));
@@ -2571,6 +2618,13 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
         );
       },
     );
+  }
+
+  String _tituloCertificacion(CertificacionesRow cert) {
+    final titulo = cert.titulo?.trim();
+    return titulo == null || titulo.isEmpty
+        ? cert.entidadCertificadora
+        : '$titulo · ${cert.entidadCertificadora}';
   }
 
   Widget _buildReferenciasCard(BuildContext context) {
@@ -2623,11 +2677,12 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
               style: OutlinedButton.styleFrom(
                 foregroundColor: FlutterFlowTheme.of(context).primary,
                 side: BorderSide(color: FlutterFlowTheme.of(context).primary),
+                minimumSize: const Size(0, 40),
                 shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(8)),
-                padding: const EdgeInsets.symmetric(vertical: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
                 textStyle: GoogleFonts.inter(
-                    fontSize: 14, fontWeight: FontWeight.w600),
+                    fontSize: 16, fontWeight: FontWeight.w600),
               ),
               onPressed: () => _agregarReferenciaDialog(context),
             ),
@@ -3028,116 +3083,6 @@ class _DetalleProveedorWidgetState extends State<DetalleProveedorWidget> {
         );
       }
     }
-  }
-
-  Widget _buildLowerRow(BuildContext context, UsuariosRow? usuario) {
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final narrow = constraints.maxWidth < 900;
-        final datos = _buildDatosBasicosCard(context, usuario);
-        final factura = _buildFacturacionCard(context, usuario);
-        if (narrow) {
-          return Column(
-            children: [
-              datos,
-              const SizedBox(height: 24),
-              factura,
-            ],
-          );
-        }
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(child: datos),
-            const SizedBox(width: 24),
-            Expanded(child: factura),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildDatosBasicosCard(BuildContext context, UsuariosRow? usuario) {
-    final instagram = usuario?.redesSociales.isNotEmpty == true
-        ? usuario!.redesSociales.first
-        : 'Sin Instagram';
-    final facebook = (usuario?.redesSociales.length ?? 0) > 1
-        ? usuario!.redesSociales.elementAt(1)
-        : 'Sin Facebook';
-    return Container(
-      decoration: _cardDecoration,
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          _sectionTitle(context, Icons.person_outline, 'Datos básicos',
-              onEdit: () => _editDatosBasicosDialog(context, usuario)),
-          _infoText(context, 'Tipo de documento', normalizarTipoDocumento(usuario?.tipoDocumento)),
-          const SizedBox(height: 14),
-          _infoText(context, 'Número de documento', usuario?.numeroDocumento),
-          const SizedBox(height: 14),
-          _infoText(context, 'Instagram', instagram),
-          const SizedBox(height: 14),
-          _infoText(context, 'Facebook', facebook),
-          const SizedBox(height: 14),
-          _infoText(context, 'Dirección', usuario?.direccion),
-          const SizedBox(height: 14),
-          _infoText(context, 'País', usuario?.pais),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFacturacionCard(BuildContext context, UsuariosRow? usuario) {
-    return Container(
-      decoration: _cardDecoration,
-      padding: const EdgeInsets.all(24),
-      child: FutureBuilder<List<CuentasBancariasRow>>(
-        future: CuentasBancariasTable().querySingleRow(
-          queryFn: (q) => q.eqOrNull('usuario_id', widget.proveedorId),
-        ),
-        builder: (context, snapshot) {
-          final cuenta = (snapshot.data?.isNotEmpty ?? false)
-              ? snapshot.data!.first
-              : null;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              _sectionTitle(
-                  context, Icons.account_balance_wallet_outlined, 'Facturación',
-                  onEdit: () => _editFacturacionDialog(context, usuario)),
-              if (!snapshot.hasData)
-                Center(
-                  child: SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: CircularProgressIndicator(
-                      valueColor: AlwaysStoppedAnimation<Color>(
-                        FlutterFlowTheme.of(context).primary,
-                      ),
-                    ),
-                  ),
-                )
-              else ...[
-                // REQ-002 v2.0.3: si no hay entidad real en backend, se muestra
-                // el estado vacío ("—"); nunca un valor mock por defecto.
-                _infoText(
-                    context, 'Entidad', _valorReal(cuenta?.entidadBancaria)),
-                const SizedBox(height: 14),
-                _infoText(
-                    context, 'Tipo de cuenta', _valorReal(cuenta?.tipoCuenta)),
-                const SizedBox(height: 14),
-                _infoText(context, 'Número de cuenta',
-                    _valorReal(cuenta?.numeroCuenta)),
-                const SizedBox(height: 14),
-                _infoText(
-                    context, 'RUT', _valorReal(usuario?.registroTributario)),
-              ],
-            ],
-          );
-        },
-      ),
-    );
   }
 
   /// Servicios ofrecidos — REQ-005 v1.0.4: se presentan las CATEGORÍAS de los

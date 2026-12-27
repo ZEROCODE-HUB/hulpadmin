@@ -14,7 +14,6 @@ import '/web/shared/admin_loading_skeleton.dart';
 import '/web/shared/admin_page_spacing.dart';
 import '/index.dart';
 import 'dart:async';
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/material.dart';
 import '/components/hulp_input_decoration.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -739,17 +738,10 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
         searchHint: 'Buscar categoría',
         controller: _model.textController,
         focusNode: _model.textFieldFocusNode,
-        onChanged: (_) => EasyDebounce.debounce(
-          '_model.textController',
-          const Duration(milliseconds: 2000),
-          () async {
-            safeSetState(() {
-              _model.requestCompleter = null;
-              _currentPage = 0;
-            });
-            await _model.waitForRequestCompleted();
-          },
-        ),
+        onChanged: (_) => safeSetState(() {
+          _model.requestCompleter = null;
+          _currentPage = 0;
+        }),
       );
 
   Widget _buildBreadcrumb(BuildContext context) {
@@ -992,16 +984,9 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
                                               controller: _model.textController,
                                               focusNode:
                                                   _model.textFieldFocusNode,
-                                              onChanged: (_) =>
-                                                  EasyDebounce.debounce(
-                                                '_model.textController',
-                                                Duration(milliseconds: 2000),
-                                                () async {
-                                                  safeSetState(() => _model
-                                                      .requestCompleter = null);
-                                                  await _model
-                                                      .waitForRequestCompleted();
-                                                },
+                                              onChanged: (_) => safeSetState(
+                                                () => _model.requestCompleter =
+                                                    null,
                                               ),
                                               autofocus: false,
                                               obscureText: false,
@@ -1270,7 +1255,7 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
                                                     ),
                                                     options: FFButtonOptions(
                                                       width: 200.0,
-                                                      height: 48.0,
+                                                      height: 40.0,
                                                       padding:
                                                           EdgeInsetsDirectional
                                                               .fromSTEB(
@@ -1294,6 +1279,7 @@ class _CategoriasWidgetState extends State<CategoriasWidget> {
                                                                   context)
                                                               .titleSmall
                                                               .override(
+                                                                fontSize: 16.0,
                                                                 font: GoogleFonts
                                                                     .interTight(
                                                                   fontWeight:

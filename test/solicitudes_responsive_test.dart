@@ -109,6 +109,9 @@ class _FuentesPrueba implements AssetManifest {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   var fallarSolicitudes = false;
+  Map<String, dynamic>? respuestaChat;
+  var variosProfesionalesChat = false;
+  Map<String, dynamic>? loteDelChat;
   Map<String, Object?>? datosFacturacion;
   Map<String, dynamic>? perfilFe;
   var leerPerfilActualEnSolicitud = false;
@@ -139,6 +142,7 @@ void main() {
   String? estadoGuardado;
   double? precioBaseSolicitud = 100000;
   String? textoCopiado;
+  var fallaPortapapeles = false;
   late ByteData fontBytes;
   setUpAll(() async {
     final config =
@@ -159,6 +163,93 @@ void main() {
       anonKey: 'test-key',
       debug: false,
       httpClient: MockClient((request) async {
+        if (respuestaChat != null) {
+          final recurso = request.url.pathSegments.last;
+          if (recurso == 'extraer-solicitud-texto') {
+            expect(request.method.toUpperCase(), 'POST');
+            expect(loteDelChat, isNull);
+            return http.Response(jsonEncode(respuestaChat), 200,
+                headers: {'content-type': 'application/json'});
+          }
+          if (recurso == 'solicitudes-finanzas' &&
+              request.method.toUpperCase() == 'POST') {
+            final body = jsonDecode(request.body) as Map<String, dynamic>;
+            if (body['accion'] == 'preview') {
+              final precio = body['entradas']['precio'];
+              return http.Response(jsonEncode({'total_cliente': precio}), 200,
+                  headers: {'content-type': 'application/json'});
+            }
+            if (body['accion'] == 'proveedores_sprint4') {
+              expect(body['servicio_id'], 'tuberias');
+              expect(body['ciudad_id'], 'ciudad-1');
+              return http.Response(jsonEncode([
+                {'id': 'proveedor-1'},
+                if (variosProfesionalesChat) ...[
+                  {'id': 'proveedor-2'},
+                  {'id': 'proveedor-sin-historial'},
+                ],
+              ]), 200,
+                  headers: {'content-type': 'application/json'});
+            }
+            if (body['accion'] == 'crear_lote_admin') {
+              loteDelChat = body;
+              return http.Response('{"message":"Prueba de borrador"}', 422,
+                  headers: {'content-type': 'application/json'});
+            }
+          }
+          final datosChat = switch (recurso) {
+            'buscar_clientes_solicitud_admin_v2' => [
+                {
+                  'id': 'cliente-1',
+                  'nombre_completo': 'Cliente',
+                  'telefono': '3005550000',
+                },
+              ],
+            'ciudades' => [
+                {'id': 'ciudad-1', 'nombre': 'Bogotá D.C.', 'activo': true},
+              ],
+            'solicitud_cruces_admin_v1' => [
+                {
+                  'inicio': '2027-01-02T22:00:00Z',
+                  'fin': '2027-01-02T23:00:00Z',
+                  'duracion_desconocida': false,
+                },
+              ],
+            'servicios' => [
+                {'id': 'limpieza-4', 'nombre': 'Limpieza - Jornada de 4 horas',
+                  'estado': 'activo', 'tiempo': '4 horas', 'precio': 40000},
+                {'id': 'limpieza-8', 'nombre': 'Limpieza - Jornada de 8 horas',
+                  'estado': 'activo', 'tiempo': '8 horas', 'precio': 80000},
+                {'id': 'post-obra', 'nombre': 'Limpieza Post-Obra',
+                  'estado': 'activo', 'tiempo': '4 horas', 'precio': 60000},
+                {'id': 'tuberias', 'nombre': 'Limpieza tuberías - 4horas',
+                  'estado': 'activo', 'tiempo': '2 Hrs', 'precio': 42000},
+              ],
+            'vw_solicitudes_servicios_completa' => [
+                {..._solicitud, 'estado_solicitud': 'finalizadas',
+                  'profesional_id': 'proveedor-1'},
+                if (variosProfesionalesChat)
+                  {..._solicitud, 'estado_solicitud': 'finalizadas',
+                    'profesional_id': 'proveedor-2'},
+              ],
+            'vw_profesionales_completo' => [
+                {'profesional_id': 'proveedor-1', 'nombres': 'Proveedor',
+                  'apellidos': 'Test', 'nombre_completo': 'Proveedor Test'},
+                if (variosProfesionalesChat) ...[
+                  {'profesional_id': 'proveedor-2', 'nombres': 'Proveedor',
+                    'apellidos': 'Test 2', 'nombre_completo': 'Proveedor Test 2'},
+                  {'profesional_id': 'proveedor-sin-historial',
+                    'nombres': 'Proveedor', 'apellidos': 'Test 3'},
+                ],
+              ],
+            _ => null,
+          };
+          if (datosChat != null) {
+            return http.Response(jsonEncode(datosChat), 200,
+                request: request,
+                headers: {'content-type': 'application/json'});
+          }
+        }
         if (request.url.path.endsWith('/functions/v1/solicitudes-finanzas')) {
           expect(request.method.toUpperCase(), 'POST');
           final accion = jsonDecode(request.body)['accion'];
@@ -383,12 +474,12 @@ void main() {
               headers: {'content-type': 'application/json'});
         }
         if (request.url.path
-            .endsWith('/rpc/buscar_clientes_solicitud_admin_v1')) {
+            .endsWith('/rpc/buscar_clientes_solicitud_admin_v2')) {
           expect(request.method, 'POST');
           expect(jsonDecode(request.body), {'p_texto': ''});
           return http.Response(
             usarHistorialCliente
-                ? '[{"id":"cliente-1","nombres":"Cliente"}]'
+                ? '[{"id":"cliente-1","nombre_completo":"Cliente"}]'
                 : '[]',
             200,
             request: request,
@@ -526,15 +617,20 @@ void main() {
   tearDownAll(() => Supabase.instance.dispose());
 
   setUp(() {
+    respuestaChat = null;
+    variosProfesionalesChat = false;
+    loteDelChat = null;
     operacionMarcador = null;
     estadoMarcador = null;
     Supabase.instance.client.realtime.conn = _CanalSinRed();
     textoCopiado = null;
+    fallaPortapapeles = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
       SystemChannels.platform,
       (call) async {
         if (call.method == 'Clipboard.setData') {
+          if (fallaPortapapeles) throw PlatformException(code: 'clipboard-test');
           textoCopiado = (call.arguments as Map)['text'] as String;
         }
         return null;
@@ -646,6 +742,361 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('el alta resume fechas y repetición con una sola hora común',
+      (tester) async {
+    tester.view.physicalSize = const Size(1200, 950);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ChangeNotifierProvider.value(
+      value: FFAppState(),
+      child: const MaterialApp(
+        home: Scaffold(body: CrearSolicitudWidget()),
+      ),
+    ));
+    await completarPeticiones(tester);
+
+    final calendario = find.byType(FechaHoraSolicitudWidget);
+    Finder fecha(String dia) =>
+        find.descendant(of: calendario, matching: find.text(dia));
+    final siguiente = find.byTooltip('Mes siguiente');
+    await tester.ensureVisible(siguiente);
+    await tester.tap(siguiente);
+    await tester.pumpAndSettle();
+    await tester.tap(fecha('1'));
+    await tester.pumpAndSettle();
+    await tester.tap(fecha('2'));
+    await tester.pumpAndSettle();
+
+    final tabla = find.ancestor(
+      of: find.text('Fecha'),
+      matching: find.byType(Table),
+    );
+    expect(tester.widget<Table>(tabla).children, hasLength(3));
+    final hora =
+        find.descendant(of: calendario, matching: find.byType(TextField));
+    await tester.ensureVisible(hora);
+    await tester.enterText(hora, '8:00am');
+    await tester.pumpAndSettle();
+    expect(find.descendant(of: tabla, matching: find.text('8:00am')),
+        findsNWidgets(2));
+
+    final repetir = find.text('Repetir cada semana');
+    await tester.ensureVisible(repetir);
+    await tester.tap(repetir);
+    await tester.pumpAndSettle();
+    expect(find.byType(DatePickerDialog), findsNothing);
+    final seleccion = tester.widget<FechaHoraSolicitudWidget>(calendario);
+    final base = seleccion.selectedDates.reduce((a, b) => a.isBefore(b) ? a : b);
+    final ultimoDia = DateTime(base.year, base.month + 1, 0).day;
+    expect(seleccion.generatedDates, {
+      for (final dia in [8, 9, 15, 16, 22, 23, 29, 30])
+        if (dia <= ultimoDia) DateTime(base.year, base.month, dia),
+    });
+    final filas = tester.widget<Table>(tabla).children.length;
+    expect(filas, 3 + seleccion.generatedDates.length);
+    expect(find.descendant(of: tabla, matching: find.text('8:00am')),
+        findsNWidgets(filas - 1));
+
+    final quitar = find.text('Quitar repetición');
+    await tester.ensureVisible(quitar);
+    await tester.tap(quitar);
+    await tester.pumpAndSettle();
+    expect(tester.widget<Table>(tabla).children, hasLength(3));
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('Crear con texto conserva correcciones y envía jornadas mixtas solo al guardar',
+      (tester) async {
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetViewInsets);
+    final hoy = DateTime.now();
+    String dia(int offset) =>
+        DateTime(hoy.year, hoy.month, hoy.day + offset).toIso8601String().split('T').first;
+    Map<String, Object> dato(String valor) => {'valor': valor, 'linea': 1, 'revisar': false};
+    respuestaChat = {
+      'campos': {
+        'telefono': dato('+57 300 555 0000'),
+        'ciudad': {...dato('Bogotá'), 'revisar': true},
+        'direccion': dato('Calle 12 # 34-56'),
+        'servicio': dato('Limpieza'),
+        'descripcion': dato('Limpieza general'),
+      },
+      'fechas': [
+        for (final (offset, horas) in [(7, '4'), (8, '4'), (9, '7')])
+          {'fecha': dia(offset), 'hora': '08:00',
+            'servicio': offset == 7 ? 'Limpieza 4 horas' : 'Limpieza',
+            'duracion': horas, 'linea': 1, 'revisar': false,
+            'coincidencias_servicio': {
+              'ids': ['post-obra', 'limpieza-4', 'limpieza-8'],
+              'revisar': true,
+            }},
+      ],
+      'conflicto': false,
+    };
+    await cargar(tester, const Scaffold(body: CrearSolicitudWidget()), 1200, 950);
+    Finder campo(String texto) => find.byWidgetPredicate((w) =>
+        w is TextField && w.decoration?.hintText == texto);
+    final descripcion = campo('Describe la solicitud...');
+    await tester.ensureVisible(descripcion);
+    await tester.enterText(descripcion, 'Indicaciones verificadas por el equipo');
+    final chat = campo('Pega aquí el chat de WhatsApp');
+    await tester.ensureVisible(chat);
+    await tester.enterText(chat, 'Necesito tres días de limpieza, dos de 4 horas y uno de 8 horas.');
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(find.text('3 servicios detectados en el chat'), findsNothing);
+    final llenar = find.widgetWithText(FilledButton, 'Llenar');
+    await tester.ensureVisible(llenar);
+    await tester.tap(llenar);
+    for (var i = 0; i < 8 && find.text('3 servicios detectados en el chat').evaluate().isEmpty; i++) {
+      await completarPeticiones(tester);
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('3 servicios detectados en el chat'), findsOneWidget,
+        reason: tester.widgetList<Text>(find.byType(Text)).map((w) => w.data)
+            .whereType<String>().where((s) => RegExp('chat|Claude|Leer|Falta|Limpieza', caseSensitive: false).hasMatch(s)).join(' | '));
+    expect(find.text('Publicación'), findsOneWidget);
+    expect(find.textContaining('Faltan más de 3 días: se publica sola el '),
+        findsNWidgets(3));
+    final resumen = find.text('3 servicios (ver arriba)');
+    final servicioPendiente = find.text('Falta · Selecciona el servicio y la jornada.');
+    expect(resumen, findsOneWidget);
+    expect(servicioPendiente, findsOneWidget);
+    final crear = find.text('Crear 3 solicitudes');
+    await tester.ensureVisible(crear);
+    await tester.tap(crear);
+    await tester.pumpAndSettle();
+    final aviso = find.widgetWithText(Dialog, 'Revisa la solicitud');
+    expect(aviso, findsOneWidget);
+    expect(
+        find.descendant(
+          of: aviso,
+          matching: find.text(
+              'Confirma o corrige los datos marcados antes de crear la solicitud.'),
+        ),
+        findsOneWidget);
+    expect(find.byType(SnackBar), findsNothing);
+    expect(loteDelChat, isNull);
+    await tester.tap(find.text('Entendido'));
+    await tester.pumpAndSettle();
+    expect(aviso, findsNothing);
+    expect(resumen, findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('Completa el servicio para copiar'),
+        matching: find.byWidgetPredicate(
+          (w) => w is FilledButton && w.onPressed == null,
+        ),
+      ),
+      findsOneWidget,
+    );
+
+    final ultimaFecha = (respuestaChat!['fechas'] as List).last as Map;
+    ultimaFecha['duracion'] = '8';
+    (respuestaChat!['campos'] as Map)['ciudad'] = dato('Bogotá');
+    final volverALlenar = find.text('Volver a llenar');
+    await tester.ensureVisible(volverALlenar);
+    await tester.tap(volverALlenar);
+    for (var i = 0; i < 8 && servicioPendiente.evaluate().isNotEmpty; i++) {
+      await completarPeticiones(tester);
+    }
+    expect(resumen, findsOneWidget);
+    expect(servicioPendiente, findsNothing);
+    expect(find.text('Limpieza - Jornada de 4 horas'), findsNWidgets(2));
+    expect(find.text('Limpieza - Jornada de 8 horas'), findsOneWidget);
+    final mensajeLote = tester
+        .widget<Text>(find.textContaining('Te confirmamos tus servicios con Hulp'))
+        .data!;
+    expect('🕒 Hora: 8:00 AM'.allMatches(mensajeLote), hasLength(1));
+    expect('• '.allMatches(mensajeLote), hasLength(3));
+    expect(find.textContaining('Respaldo por WhatsApp'), findsNothing);
+    expect(find.text('Indicaciones verificadas por el equipo'), findsOneWidget);
+    expect(loteDelChat, isNull);
+    await tester.tap(find.text('Desglose financiero'));
+    await completarPeticiones(tester);
+    final pestanas = find.descendant(
+        of: find.byType(TabBar), matching: find.byType(Tab));
+    expect(pestanas, findsNWidgets(3));
+    final desglose = find.byWidgetPredicate(
+        (w) => w is SolicitudFinanzasForm && w.disposicionCrear && !w.soloLectura);
+    final precioPagado = find.byKey(const ValueKey('finanzas-entrada-Precio pagado'));
+    final motivo = find.byKey(const ValueKey('finanzas-entrada-Motivo del cambio'));
+    expect(tester.widget<SolicitudFinanzasForm>(desglose).precioLista, 40000);
+    expect(find.text('Total cliente'), findsOneWidget);
+
+    await tester.tap(pestanas.at(2));
+    await completarPeticiones(tester);
+    expect(tester.widget<SolicitudFinanzasForm>(desglose).precioLista, 80000);
+    expect(find.text(r'$80.000'), findsOneWidget);
+    await tester.ensureVisible(precioPagado);
+    await tester.enterText(precioPagado, '79000');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.ensureVisible(pestanas.at(1));
+    await tester.tap(pestanas.at(1));
+    await completarPeticiones(tester);
+    expect(tester.widget<SolicitudFinanzasForm>(desglose).precioLista, 40000);
+
+    await tester.tap(find.text('Crear 3 solicitudes'));
+    await completarPeticiones(tester);
+    expect(loteDelChat, isNull);
+    expect(tester.widget<SolicitudFinanzasForm>(desglose).precioLista, 80000);
+    expect(find.text('Indica el motivo del cambio de precio.'), findsOneWidget);
+    await tester.ensureVisible(motivo);
+    await tester.enterText(motivo, 'Tarifa acordada');
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.tap(find.text('Crear 3 solicitudes'));
+    for (var i = 0; i < 8 && loteDelChat == null; i++) {
+      await completarPeticiones(tester);
+    }
+    expect(loteDelChat, isNotNull);
+    final filas = loteDelChat!['ocurrencias'] as List;
+    expect(filas.map((f) => f['servicio_id']), ['limpieza-4', 'limpieza-4', 'limpieza-8']);
+    expect(filas.map((f) => f['entradas']['precio']), [40000, 40000, 79000]);
+    expect(filas.last['entradas']['motivo_precio_pagado'], 'Tarifa acordada');
+    expect(loteDelChat!['comunes']['descripcion'], 'Indicaciones verificadas por el equipo');
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  for (final (servicio, mencionado, ambiguo) in [
+    ('Limpieza de tuberías', 'Proveedor Test', false),
+    ('Destapar los desagües', 'Proveedor Test', true),
+    ('Limpieza de tuberías', 'Proveedor Test 2', false),
+  ]) {
+    testWidgets('Crear con texto propone $servicio y resuelve $mencionado (ambiguo: $ambiguo)',
+        (tester) async {
+      variosProfesionalesChat = ambiguo || mencionado == 'Proveedor Test 2';
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      final dia = DateTime.now().add(const Duration(days: 7))
+          .toIso8601String().split('T').first;
+      Map<String, Object> dato(String valor) =>
+          {'valor': valor, 'linea': 1, 'revisar': false};
+      respuestaChat = {
+        'campos': {
+          'telefono': dato('+57 300 555 0000'),
+          'ciudad': dato('Bogotá'),
+          'direccion': dato('Calle 12 # 34-56'),
+          'servicio': dato(servicio),
+          'profesional': dato(mencionado),
+        },
+        'fechas': [
+          {
+            'fecha': dia,
+            'hora': '17:30',
+            'servicio': servicio,
+            'coincidencias_servicio': {
+              'ids': ['tuberias', 'id-fuera-del-catalogo'],
+              'revisar': true,
+            },
+          }
+        ],
+        'misma_proveedora': true,
+      };
+      await cargar(
+          tester, const Scaffold(body: CrearSolicitudWidget()), 1200, 950);
+      final chat = find.byWidgetPredicate((w) =>
+          w is TextField && w.decoration?.hintText == 'Pega aquí el chat de WhatsApp');
+      await tester.ensureVisible(chat);
+      await tester.enterText(chat, 'Necesito $servicio. Si puede ir $mencionado.');
+      await tester.pump(const Duration(milliseconds: 450));
+      final llenar = find.widgetWithText(FilledButton, 'Llenar');
+      await tester.ensureVisible(llenar);
+      await tester.tap(llenar);
+      final opcion = find.widgetWithText(OutlinedButton, 'Limpieza tuberías - 4horas');
+      for (var i = 0; i < 8 && opcion.evaluate().isEmpty; i++) {
+        await completarPeticiones(tester);
+      }
+      expect(opcion, findsOneWidget);
+      expect(find.textContaining('el nombre y la duración del catálogo difieren'),
+          findsOneWidget);
+      expect(find.text('Asignación abierta'), findsOneWidget);
+      expect(find.text('La misma para los 1 días'), findsNothing);
+
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.ensureVisible(opcion);
+      await tester.tap(opcion);
+      final pedirEleccion =
+          find.text('Falta · Selecciona una coincidencia para asignar.');
+      final directa = find.text('Asignación directa');
+      final resultado = ambiguo ? pedirEleccion : directa;
+      for (var i = 0; i < 8 && resultado.evaluate().isEmpty; i++) {
+        await completarPeticiones(tester);
+      }
+      if (ambiguo) {
+        expect(pedirEleccion, findsOneWidget);
+        expect(
+            find.byWidgetPredicate((w) =>
+                w is SearchableDropdown &&
+                w.hint == mencionado &&
+                w.onChanged == null),
+            findsOneWidget);
+        expect(find.text('Asignación abierta'), findsOneWidget);
+        expect(find.widgetWithText(OutlinedButton, 'Proveedor Test'), findsOneWidget);
+        expect(find.widgetWithText(OutlinedButton, 'Proveedor Test 3'), findsNothing);
+        final proveedor = find.widgetWithText(OutlinedButton, 'Proveedor Test 2');
+        await tester.ensureVisible(proveedor);
+        await tester.tap(proveedor);
+      }
+      await completarPeticiones(tester);
+      expect(directa, findsOneWidget);
+      expect(pedirEleccion, findsNothing);
+      expect(find.text(ambiguo ? 'Proveedor Test 2' : mencionado), findsOneWidget);
+      expect(opcion, findsNothing);
+      if (!ambiguo && mencionado == 'Proveedor Test') {
+        final aviso = find.textContaining('El profesional tiene un cruce de horario');
+        for (var i = 0; i < 6 && aviso.evaluate().isEmpty; i++) {
+          await completarPeticiones(tester);
+        }
+        expect(aviso, findsOneWidget);
+        expect(find.textContaining('Puedes guardar la asignación.'), findsOneWidget);
+        final respaldo = find.textContaining('Respaldo por WhatsApp');
+        expect(find.textContaining('¿Lo aceptas?'), findsNothing);
+        await tester.ensureVisible(respaldo);
+        await tester.tap(respaldo);
+        await tester.pump();
+        final botones = find.text('Copiar mensaje');
+        expect(botones, findsNWidgets(2));
+        await tester.ensureVisible(botones.last);
+        await tester.tap(botones.last);
+        await tester.pump();
+        expect(textoCopiado,
+            tester.widget<Text>(find.textContaining('¿Lo aceptas?')).data);
+        expect(textoCopiado, contains('🕒 Hora: 5:30 PM'));
+        expect(textoCopiado, contains('📍 Dirección: Calle 12 # 34-56'));
+        expect(find.text('Copiado al portapapeles'), findsOneWidget);
+        expect(loteDelChat, isNull);
+        final mensajeProveedor = textoCopiado;
+        ScaffoldMessenger.of(tester.element(botones.first))
+            .removeCurrentSnackBar();
+        await tester.pumpAndSettle();
+        fallaPortapapeles = true;
+        await tester.ensureVisible(botones.first);
+        await tester.tap(botones.first);
+        await tester.pumpAndSettle();
+        expect(textoCopiado, mensajeProveedor);
+        expect(find.text('No se pudo copiar al portapapeles.'), findsOneWidget);
+      }
+      if (ambiguo) {
+        await tester.tap(find.text('Limpiar todos los campos'));
+        await completarPeticiones(tester);
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(chat).controller!.text, isEmpty);
+        expect(find.text('Asignación abierta'), findsOneWidget);
+        expect(find.text('Proveedor Test 2'), findsNothing);
+        expect(find.text('Limpieza tuberías - 4horas'), findsNothing);
+        expect(
+            tester.widget<FechaHoraSolicitudWidget>(
+                find.byType(FechaHoraSolicitudWidget)).selectedDates,
+            isEmpty);
+      }
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
+
   testWidgets('el detalle muestra la descripción de la solicitud', (tester) async {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -717,7 +1168,7 @@ void main() {
       expect(find.text('Actividad de la solicitud'), findsOneWidget);
       expect(find.text('Solicitud aceptada'), findsOneWidget);
       expect(find.text('Servicio finalizado'), findsOneWidget);
-      expect(find.text('Web Admin · Admin Test'), findsOneWidget);
+      expect(find.text('Web Admin · Admin Test'), findsNWidgets(3));
       expect(find.text('Precio lista actualizado'), findsOneWidget);
       expect(peticionesHistorial, 1);
       await tester.tap(datos);
@@ -834,14 +1285,14 @@ void main() {
     expect(peticionesHistorial, 2);
   });
 
-  testWidgets('Activo llama al backend y conserva el menú si falla',
+  testWidgets('En camino llama al backend y conserva el menú si falla',
       (tester) async {
     fallarActivacion = true;
     var guardados = 0;
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: DropdownSolicitudEstadoWidget(
-          estadoActual: 'entrantes',
+          estadoActual: 'aceptadas',
           index: 0,
           solicitudId: 'solicitud-1',
           actionnavegacion: () async {
@@ -851,20 +1302,20 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
-    final activo = find.text('Activo');
-    expect(activo, findsOneWidget);
-    await tester.tap(activo);
+    final enCamino = find.text('En camino');
+    expect(enCamino, findsOneWidget);
+    await tester.tap(enCamino);
     await completarPeticiones(tester);
     await tester.pumpAndSettle();
     expect(peticionesActivacion, 1);
     expect(guardados, 0);
     expect(
-      find.text('No se pudo marcar la solicitud como Activo.'),
+      find.text('No se pudo marcar la solicitud como En camino.'),
       findsOneWidget,
     );
 
     fallarActivacion = false;
-    await tester.tap(activo);
+    await tester.tap(enCamino);
     await completarPeticiones(tester);
     await tester.pumpAndSettle();
     expect(peticionesActivacion, 2);
@@ -1061,7 +1512,7 @@ void main() {
       addTearDown(tester.view.resetViewInsets);
       usarHistorialCliente = true;
       proveedorHistoricoDisponible = !conservarHoraManual;
-      if (conservarHoraManual) tipoAsignacionHistorica = null;
+      tipoAsignacionHistorica = conservarHoraManual ? null : 'abierta';
       await cargar(
           tester, const Scaffold(body: CrearSolicitudWidget()), 1200, 950);
       if (conservarHoraManual) {
@@ -2099,6 +2550,7 @@ void main() {
               onEstadoChanged: (_) {},
               onServicioChanged: (_) {},
               onCiudadChanged: (_) {},
+              onAsignacionChanged: width >= 1052 ? (_) {} : null,
               onMarcadorChanged: (_) {},
               onDateRangeSelected: (_, __) {},
               onDateReset: () {},
@@ -2111,10 +2563,10 @@ void main() {
       expect(controls, findsNWidgets(3));
       await tester.tap(find.text('Más filtros'));
       await tester.pumpAndSettle();
-      expect(controls, findsNWidgets(8));
+      expect(controls, findsNWidgets(width >= 1052 ? 9 : 8));
       final pago = tester.getRect(controls.at(3));
       if (width >= 1052) {
-        for (var i = 4; i < 8; i++) {
+        for (var i = 4; i < 9; i++) {
           final filtro = tester.getRect(controls.at(i));
           expect(filtro.center.dy, closeTo(pago.center.dy, 1));
           expect(filtro.left,

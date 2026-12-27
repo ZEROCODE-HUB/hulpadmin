@@ -3,6 +3,7 @@ import '/backend/exportar_solicitudes.dart';
 import '/backend/agenda_solicitudes.dart';
 import '/backend/marcadores_solicitud.dart';
 import '/backend/pagos_manuales.dart';
+import '/backend/solicitudes_transacciones.dart';
 import '/backend/supabase/supabase.dart';
 import '/components/crear_solicitud_widget.dart';
 import '/components/detalle_solicitud_widget.dart';
@@ -56,6 +57,7 @@ class SolicitudesWidget extends StatefulWidget {
 }
 
 class _SolicitudesWidgetState extends State<SolicitudesWidget> {
+  static const _recientesPrimero = 'Recientes primero';
   static const _ticketDescendente = 'Ticket descendente';
   static final _espaciosBusqueda = RegExp(r'\s+');
 
@@ -80,41 +82,91 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
   final Set<String> _enviandoPerfiles = {};
   final _confirmacionesWhatsApp =
       ValueNotifier<Map<String, EstadoConfirmacionWhatsApp>>({});
-  final _facturasRegistradas = <String, DateTime>{};
   final _facturasGuardando = <String>{};
   bool _mostrarMasFiltros = false;
   String? _filtroPago;
   String? _filtroFacturacion;
+  String? _filtroAsignacion;
   String? _filtroFe;
   String? _filtroOrigen;
   String? _filtroMarcador;
 
-  Future<void> _facturar(String id) async {
-    if (_facturasGuardando.contains(id) || _facturasRegistradas.containsKey(id))
-      return;
+  Future<void> _desmarcarFactura(VwSolicitudesServiciosCompletaRow fila) async {
+    final id = fila.solicitudId;
+    final marca = fila.marcaFactura;
+    if (id == null || marca == null || _facturasGuardando.contains(id)) return;
+
+    var motivo = '';
+    final confirmado = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('¿Desmarcar factura?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'La solicitud volverá a quedar pendiente de facturación.',
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              decoration: const InputDecoration(labelText: 'Motivo (opcional)'),
+              maxLength: 500,
+              maxLines: 2,
+              onChanged: (valor) => motivo = valor,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Desmarcar'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmado != true) return;
+    await _guardarFacturacion(id, marca: marca, motivo: motivo);
+  }
+
+  Future<void> _guardarFacturacion(
+    String id, {
+    String? marca,
+    String motivo = '',
+  }) async {
+    if (_facturasGuardando.contains(id)) return;
     setState(() => _facturasGuardando.add(id));
+    final error = marca == null
+        ? 'No se pudo registrar la factura. Inténtalo de nuevo.'
+        : 'No se pudo desmarcar la factura. Inténtalo de nuevo.';
     try {
-      final fecha = await registrarFactura(id);
-      if (mounted) setState(() => _facturasRegistradas[id] = fecha);
+      if (marca == null) {
+        await registrarFactura(id);
+      } else {
+        await desmarcarFactura(id, facturadoEn: marca, motivo: motivo);
+      }
+      if (!mounted) return;
+      setState(() => _model.containerSupabaseStream = null);
     } on FunctionException catch (e) {
       if (mounted) {
         final detalles = e.details;
         final mensaje = e.status == 409 && detalles is Map
             ? detalles['message']?.toString()
             : null;
+        if (e.status == 409) {
+          setState(() => _model.containerSupabaseStream = null);
+        }
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(mensaje ??
-                'No se pudo registrar la factura. Inténtalo de nuevo.'),
-          ),
+          SnackBar(content: Text(mensaje ?? error)),
         );
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content:
-                  Text('No se pudo registrar la factura. Inténtalo de nuevo.')),
+          SnackBar(content: Text(error)),
         );
       }
     } finally {
@@ -373,7 +425,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
     if (estadoKey != null) {
       result = result.where(
         (e) =>
-            _normCompare(estadoSolicitudParaFiltro(e.estadoSolicitud)) ==
+            _normCompare(estadoSolicitudParaFiltro(e.estadoOperativo)) ==
             estadoKey,
       );
     }
@@ -394,12 +446,11 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
           facturacion: _filtroFacturacion,
           fe: _filtroFe,
           origen: _filtroOrigen,
-          facturada: row.facturadoEn != null ||
-              _facturasRegistradas.containsKey(row.solicitudId),
-          whatsappConfirmado: _confirmacionesWhatsApp.value[row.solicitudId] ==
-                  EstadoConfirmacionWhatsApp.confirmada
-              ? true
-              : row.whatsappConfirmado,
+          asignacion: _filtroAsignacion,
+          facturada: row.marcaFactura != null,
+          confirmacionReciente:
+              _confirmacionesWhatsApp.value[row.solicitudId] ==
+                  EstadoConfirmacionWhatsApp.confirmada,
         ));
     if (_filtroMarcador != null) {
       result = result.where((row) =>
@@ -418,7 +469,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
       }).toList();
     }
 
-    final orden = _model.dropDownOrdenValue ?? _ticketDescendente;
+    final orden = _model.dropDownOrdenValue ?? _recientesPrimero;
     if (orden == 'Ticket ascendente' || orden == _ticketDescendente) {
       final ticketsDescendente = orden == _ticketDescendente;
       final withTicket = list.where((e) => e.ticket != null).toList();
@@ -455,6 +506,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
             },
             child: DropdownSolicitudEstadoWidget(
               estadoActual: item.estadoSolicitud!,
+              estadoVisible: item.estadoOperativo,
               index: index,
               solicitudId: item.solicitudId!,
               userid: item.clienteIdUsuario?.toString(),
@@ -741,7 +793,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
         ..._confirmacionesWhatsApp.value,
         solicitudId: EstadoConfirmacionWhatsApp.confirmada,
       };
-      setState(() {});
+      _programarRecargaSolicitudes();
       _avisarAgenda(solicitudId);
     } catch (_) {
       if (!mounted) return;
@@ -899,7 +951,35 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
         solicitudes.putIfAbsent(fila['solicitud_id'] as String,
             () => VwSolicitudesServiciosCompletaRow(fila));
       }
-      if (filas.length < bloque) return solicitudes.values.toList();
+      if (filas.length < bloque) {
+        final resultado = solicitudes.values.toList();
+        await _adjuntarEstadosTransaccion(resultado);
+        return resultado;
+      }
+    }
+  }
+
+  Future<void> _adjuntarEstadosTransaccion(
+    List<VwSolicitudesServiciosCompletaRow> solicitudes,
+  ) async {
+    final ids = solicitudes
+        .map((solicitud) => solicitud.solicitudId)
+        .whereType<String>()
+        .toSet();
+    if (ids.isEmpty) return;
+
+    try {
+      final transacciones =
+          await const SolicitudesTransaccionesRepository().leerUltimas(ids);
+      for (final solicitud in solicitudes) {
+        final id = solicitud.solicitudId;
+        final transaccion = id == null ? null : transacciones[id];
+        solicitud.data['transaccion_proveedor_pago'] = transaccion?.proveedor;
+        solicitud.data['transaccion_metodo_pago'] = transaccion?.metodo;
+        solicitud.data['estado_transaccion_pasarela'] = transaccion?.estado;
+      }
+    } catch (_) {
+      // El estado general del pago sigue visible si falla esta consulta opcional.
     }
   }
 
@@ -926,7 +1006,11 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
             tabs: _buildPestanas(),
           );
         }
-        return _buildPageContent(context, allData: snapshot.data!);
+        return _buildPageContent(
+          context,
+          allData: snapshot.data!,
+          facturacionLista: snapshot.connectionState == ConnectionState.done,
+        );
       },
     );
   }
@@ -961,6 +1045,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
   Widget _buildPageContent(
     BuildContext context, {
     required List<VwSolicitudesServiciosCompletaRow> allData,
+    required bool facturacionLista,
   }) {
     final solicitudesDatos = _applyFilters(allData);
     final tabla = SolicitudesDataTable(
@@ -978,9 +1063,9 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
       enviandoPerfiles: _enviandoPerfiles,
       confirmacionesWhatsApp: _confirmacionesWhatsApp,
       onConfirmarWhatsApp: _confirmarWhatsApp,
-      facturasRegistradas: _facturasRegistradas,
       facturasGuardando: _facturasGuardando,
-      onFacturar: _facturar,
+      onFacturar: facturacionLista ? _guardarFacturacion : null,
+      onDesmarcarFactura: facturacionLista ? _desmarcarFactura : null,
       marcadores: _marcadores,
       marcadoresGuardando: _marcadoresGuardando,
       erroresMarcador: _erroresMarcador,
@@ -1028,6 +1113,9 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
                 fe: _filtroFe,
                 origen: _filtroOrigen,
                 marcador: _filtroMarcador,
+                asignacion: _filtroAsignacion,
+                onAsignacionChanged: (value) =>
+                    setState(() => _filtroAsignacion = value),
                 onMarcadorChanged: _marcadoresListos
                     ? (value) => setState(() => _filtroMarcador = value)
                     : null,
@@ -1065,6 +1153,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
                   _filtroFe = null;
                   _filtroOrigen = null;
                   _filtroMarcador = null;
+                  _filtroAsignacion = null;
                 }),
               ),
             ),
@@ -1127,7 +1216,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
         ocultosEnFiltro.any((x) => _normCompare(o) == _normCompare(x));
 
     var list = allData
-        .map((e) => estadoSolicitudParaFiltro(e.estadoSolicitud))
+        .map((e) => estadoSolicitudParaFiltro(e.estadoOperativo))
         .withoutNulls
         .where((o) => !esOculto(o))
         .toSet()
@@ -1336,10 +1425,10 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
                 FlutterFlowDropDown<String>(
                   controller: _model.dropDownOrdenValueController ??=
                       FormFieldController<String>(
-                    _model.dropDownOrdenValue ??= _ticketDescendente,
+                    _model.dropDownOrdenValue ??= _recientesPrimero,
                   ),
                   options: const [
-                    'Recientes primero',
+                    _recientesPrimero,
                     'Antiguos primero',
                     'Ticket ascendente',
                     _ticketDescendente,
@@ -1384,6 +1473,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
                         0.0, 0.0, 0.0, 0.0),
                     color: FlutterFlowTheme.of(context).primary,
                     textStyle: FlutterFlowTheme.of(context).titleSmall.override(
+                          fontSize: 16.0,
                           font: GoogleFonts.interTight(),
                           color: Colors.white,
                           letterSpacing: 0.0,

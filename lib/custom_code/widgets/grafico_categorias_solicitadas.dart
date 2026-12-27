@@ -31,6 +31,8 @@ class GraficoCategoriasSolicitadas extends StatefulWidget {
 
 class _GraficoCategoriasSolicitadasState
     extends State<GraficoCategoriasSolicitadas> {
+  static const _tamanoPagina = 100;
+
   List<PieChartSectionData> pieSections = [];
   int _pieTouchedIndex = -1;
   Offset? _pieTooltipOffset;
@@ -62,84 +64,44 @@ class _GraficoCategoriasSolicitadasState
   }
 
   Future<void> _loadData() async {
+    setState(() {
+      isLoading = true;
+      error = '';
+    });
+
     try {
-      print('=== INICIANDO CARGA CATEGORÍAS SOLICITADAS ===');
-
-      setState(() {
-        isLoading = true;
-        error = '';
-      });
-
-      // Consultar solicitudes con JOIN a categorías
-      final response =
-          await SupaFlow.client.from('solicitudes_servicio').select('''
-            id,
-            servicio_id,
-            creado_en,
-            servicios!inner(
-              id,
-              nombre,
-              subcategoria_id,
-              subcategorias!inner(
-                id,
-                nombre,
-                categoria_id,
-                categorias!inner(
-                  id,
-                  nombre
-                )
-              )
-            )
-          ''').order('creado_en', ascending: false);
-
-      print('Solicitudes con categorías encontradas: ${response.length}');
-
-      // Contar solicitudes por categoría
-      Map<String, int> tempConteo = {};
+      final tempConteo = <String, int>{};
       int total = 0;
+      String? cursor;
+      while (true) {
+        var consulta = SupaFlow.client
+            .from('vw_solicitudes_servicios_completa')
+            .select('solicitud_id,categoria_nombre');
+        if (cursor != null) consulta = consulta.gt('solicitud_id', cursor);
+        final pagina = await consulta
+            .order('solicitud_id', ascending: true)
+            .limit(_tamanoPagina);
+        if (!mounted) return;
 
-      for (var solicitud in response) {
-        try {
-          // Extraer nombre de categoría desde el JOIN
-          var servicios = solicitud['servicios'];
-          if (servicios != null) {
-            var subcategorias = servicios['subcategorias'];
-            if (subcategorias != null) {
-              var categorias = subcategorias['categorias'];
-              if (categorias != null) {
-                String nombreCategoria =
-                    categorias['nombre']?.toString() ?? 'Sin categoría';
-
-                tempConteo[nombreCategoria] =
-                    (tempConteo[nombreCategoria] ?? 0) + 1;
-                total++;
-
-                print(
-                    'Solicitud ${solicitud['id']}: Categoría "$nombreCategoria" - Servicio: ${servicios['nombre']} - Fecha: ${solicitud['creado_en']}');
-              }
-            }
-          }
-        } catch (e) {
-          print('Error procesando solicitud ${solicitud['id']}: $e');
+        for (final solicitud in pagina) {
+          final id = solicitud['solicitud_id'] as String;
+          if (id == cursor) continue;
+          cursor = id;
+          final categoria = (solicitud['categoria_nombre'] as String?)?.trim();
+          if (categoria == null || categoria.isEmpty) continue;
+          tempConteo.update(categoria, (cantidad) => cantidad + 1,
+              ifAbsent: () => 1);
+          total++;
         }
+        if (pagina.length < _tamanoPagina) break;
       }
 
-      print('\n=== CONTEO POR CATEGORÍAS ===');
-
       // Ordenar categorías por cantidad (mayor a menor)
-      var categoriasOrdenadas = tempConteo.entries.toList();
-      categoriasOrdenadas.sort((a, b) => b.value.compareTo(a.value));
-
-      List<String> nombresOrdenados = [];
-      categoriasOrdenadas.forEach((entry) {
-        String nombreCategoria = entry.key;
-        int cantidad = entry.value;
-        double porcentaje = total > 0 ? (cantidad / total) * 100 : 0;
-
-        nombresOrdenados.add(nombreCategoria);
-        print(
-            '$nombreCategoria: $cantidad solicitudes (${porcentaje.toStringAsFixed(1)}%)');
-      });
+      final categoriasOrdenadas = tempConteo.entries.toList()
+        ..sort((a, b) {
+          final porCantidad = b.value.compareTo(a.value);
+          return porCantidad != 0 ? porCantidad : a.key.compareTo(b.key);
+        });
 
       // Crear secciones del gráfico de torta
       List<PieChartSectionData> sections = [];
@@ -164,24 +126,18 @@ class _GraficoCategoriasSolicitadasState
         }
       }
 
-      print('\n=== RESULTADOS FINALES ===');
-      print('Total solicitudes procesadas: $total');
-      print('Categorías encontradas: ${tempConteo.length}');
-      print('Secciones creadas: ${sections.length}');
-
       setState(() {
         conteoCategorias = tempConteo;
-        nombresCategorias = nombresOrdenados;
+        nombresCategorias =
+            categoriasOrdenadas.map((entry) => entry.key).toList();
         pieSections = sections;
         _pieTouchedIndex = -1;
         _pieTooltipOffset = null;
         totalSolicitudes = total;
         isLoading = false;
       });
-
-      print('=== CARGA COMPLETADA ===');
     } catch (e) {
-      print('ERROR EN _loadData: $e');
+      if (!mounted) return;
       setState(() {
         error = 'Error al cargar datos: ${e.toString()}';
         isLoading = false;
@@ -268,8 +224,7 @@ class _GraficoCategoriasSolicitadasState
                               Widget pieOnly() {
                                 return LayoutBuilder(
                                   builder: (context, c) {
-                                    final side =
-                                        min(c.maxWidth, c.maxHeight);
+                                    final side = min(c.maxWidth, c.maxHeight);
                                     if (side <= 0) {
                                       return const SizedBox.shrink();
                                     }
@@ -298,8 +253,7 @@ class _GraficoCategoriasSolicitadasState
                                                           _pieTooltipOffset !=
                                                               null) {
                                                         setState(() {
-                                                          _pieTouchedIndex =
-                                                              -1;
+                                                          _pieTouchedIndex = -1;
                                                           _pieTooltipOffset =
                                                               null;
                                                         });
@@ -325,9 +279,8 @@ class _GraficoCategoriasSolicitadasState
                                                         event.localPosition;
                                                     if (pos == null) return;
                                                     setState(() {
-                                                      _pieTouchedIndex =
-                                                          touched
-                                                              .touchedSectionIndex;
+                                                      _pieTouchedIndex = touched
+                                                          .touchedSectionIndex;
                                                       _pieTooltipOffset = pos;
                                                     });
                                                   },
@@ -420,8 +373,7 @@ class _GraficoCategoriasSolicitadasState
             constraints:
                 const BoxConstraints(minWidth: 100, maxWidth: _pieTooltipW),
             child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -460,12 +412,10 @@ class _GraficoCategoriasSolicitadasState
       children: nombresCategorias.asMap().entries.map((entry) {
         int index = entry.key;
         String nombreCategoria = entry.value;
-        Color color =
-            coloresDisponibles[index % coloresDisponibles.length];
+        Color color = coloresDisponibles[index % coloresDisponibles.length];
         int cantidad = conteoCategorias[nombreCategoria] ?? 0;
-        double porcentaje = totalSolicitudes > 0
-            ? (cantidad / totalSolicitudes) * 100
-            : 0;
+        double porcentaje =
+            totalSolicitudes > 0 ? (cantidad / totalSolicitudes) * 100 : 0;
 
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),

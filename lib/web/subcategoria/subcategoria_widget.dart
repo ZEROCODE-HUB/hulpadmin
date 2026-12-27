@@ -17,7 +17,6 @@ import '/web/shared/admin_page_spacing.dart';
 import 'dart:ui';
 import '/index.dart';
 import 'dart:async';
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/material.dart';
 import '/components/hulp_input_decoration.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -421,18 +420,10 @@ class _SubcategoriaWidgetState extends State<SubcategoriaWidget> {
                                 child: TextFormField(
                                   controller: _model.textController,
                                   focusNode: _model.textFieldFocusNode,
-                                  onChanged: (_) => EasyDebounce.debounce(
-                                    '_model.textController',
-                                    Duration(milliseconds: 2000),
-                                    () async {
-                                      safeSetState(
-                                          () {
-                                            _model.requestCompleter = null;
-                                            _currentPage = 0;
-                                          });
-                                      await _model.waitForRequestCompleted();
-                                    },
-                                  ),
+                                  onChanged: (_) => safeSetState(() {
+                                    _model.requestCompleter = null;
+                                    _currentPage = 0;
+                                  }),
                                   autofocus: false,
                                   obscureText: false,
                                   decoration: decorarInputHulp(context, InputDecoration(
@@ -691,10 +682,10 @@ class _SubcategoriaWidgetState extends State<SubcategoriaWidget> {
                                               text: 'Agregar Subcategoría',
                                               icon: Icon(
                                                 Icons.add,
-                                                size: 15.0,
+                                                size: 18.0,
                                               ),
                                               options: FFButtonOptions(
-                                                height: 48.0,
+                                                height: 40.0,
                                                 padding: EdgeInsetsDirectional
                                                     .fromSTEB(
                                                         16.0, 0.0, 16.0, 0.0),
@@ -709,6 +700,7 @@ class _SubcategoriaWidgetState extends State<SubcategoriaWidget> {
                                                     FlutterFlowTheme.of(context)
                                                         .titleSmall
                                                         .override(
+                                                          fontSize: 16.0,
                                                           font: GoogleFonts
                                                               .interTight(
                                                             fontWeight:

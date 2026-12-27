@@ -102,6 +102,61 @@ Future<void> descargarDocumento(String url, String nombreArchivo) async {
   );
 }
 
+Future<void> mostrarVistaDocumento(
+  BuildContext context, {
+  required String titulo,
+  required String? ruta,
+  required String bucket,
+}) {
+  final urlFuture = resolverUrlDocumento(ruta?.trim(), bucketPrivado: bucket);
+  return showDialog<void>(
+    context: context,
+    builder: (context) => FutureBuilder<String?>(
+      future: urlFuture,
+      builder: (context, snapshot) {
+        final url = snapshot.data;
+        final cargando = snapshot.connectionState != ConnectionState.done;
+        return AlertDialog(
+          title: Text(titulo),
+          content: cargando
+              ? const LinearProgressIndicator()
+              : url == null
+                  ? const Text('No se pudo acceder al archivo.')
+                  : esImagenDocumento(url)
+                      ? Image.network(url,
+                          width: 520,
+                          height: 340,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) =>
+                              const Text('La vista previa no está disponible.'))
+                      : Text(nombreArchivoDocumento(ruta)),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cerrar')),
+            if (url != null)
+              FilledButton(
+                onPressed: () async {
+                  try {
+                    await abrirDocumento(url);
+                  } catch (_) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                            content: Text('No se pudo abrir el documento.')),
+                      );
+                    }
+                  }
+                },
+                child: const Text('Abrir archivo'),
+              ),
+          ],
+        );
+      },
+    ),
+  );
+}
+
 /// Tarjeta de un documento: vista previa, nombre, estado y las acciones.
 ///
 /// Gestiona ella misma el «descargando…», que antes vivía en el modelo de cada

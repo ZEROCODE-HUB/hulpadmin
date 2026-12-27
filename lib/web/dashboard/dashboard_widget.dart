@@ -45,6 +45,48 @@ class _DashboardWidgetState extends State<DashboardWidget> {
     safeSetState(invalidarConsulta);
   }
 
+  List<VwProfesionalesCompletoRow> _resumenRegistrosPorProveedor(
+    List<VwProfesionalesCompletoRow> filas,
+  ) {
+    final registrosPorProveedor = <String, VwProfesionalesCompletoRow>{};
+    for (final fila in filas) {
+      final proveedorId = fila.profesionalId;
+      if (proveedorId == null || proveedorId.isEmpty) continue;
+
+      final existente = registrosPorProveedor[proveedorId];
+      final fecha = fila.fechaRegistro;
+      final fechaExistente = existente?.fechaRegistro;
+      if (existente == null ||
+          (fecha != null &&
+              (fechaExistente == null || fecha.isAfter(fechaExistente)))) {
+        registrosPorProveedor[proveedorId] = fila;
+      }
+    }
+
+    final registros = registrosPorProveedor.values.toList()
+      ..sort((a, b) {
+        final aPendiente = a.verificado == 'pendiente';
+        final bPendiente = b.verificado == 'pendiente';
+        if (aPendiente != bPendiente) return aPendiente ? -1 : 1;
+
+        final fechaA = a.fechaRegistro;
+        final fechaB = b.fechaRegistro;
+        if (fechaA == null) {
+          return fechaB == null
+              ? (a.profesionalId ?? '').compareTo(b.profesionalId ?? '')
+              : 1;
+        }
+        if (fechaB == null) return -1;
+
+        final ordenFecha = fechaB.compareTo(fechaA);
+        return ordenFecha != 0
+            ? ordenFecha
+            : (a.profesionalId ?? '').compareTo(b.profesionalId ?? '');
+      });
+
+    return registros.take(4).toList();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -2831,6 +2873,7 @@ class _DashboardWidgetState extends State<DashboardWidget> {
                                                                                               },
                                                                                               child: DropdownSolicitudEstadoWidget(
                                                                                                 estadoActual: solicitudesItem.estadoSolicitud!,
+                                                                                                estadoVisible: solicitudesItem.estadoOperativo,
                                                                                                 index: solicitudesIndex,
                                                                                                 solicitudId: solicitudesItem.solicitudId!,
                                                                                                 actionnavegacion: () async {
@@ -2858,25 +2901,25 @@ class _DashboardWidgetState extends State<DashboardWidget> {
                                                                                           child: Container(
                                                                                             constraints: const BoxConstraints(minHeight: 32),
                                                                                             decoration: BoxDecoration(
-                                                                                              color: usaEstadosSprint3 ? solicitudStatusBackgroundColor(solicitudesItem.estadoSolicitud) : (solicitudesItem.estadoSolicitud == 'entrantes' ? Color(0xFFE9EBEC) : (solicitudesItem.estadoSolicitud == 'aceptadas' ? Color(0xFFD6EAFF) : (solicitudesItem.estadoSolicitud == 'finalizadas' ? Color(0xFFDFF9D2) : (solicitudesItem.estadoSolicitud == 'canceladas' ? Color(0xFFF9DCDF) : Color(0xFFFFF5D6))))),
+                                                                                              color: usaEstadosSprint3 ? solicitudStatusBackgroundColor(solicitudesItem.estadoOperativo) : (solicitudesItem.estadoSolicitud == 'entrantes' ? Color(0xFFE9EBEC) : (solicitudesItem.estadoSolicitud == 'aceptadas' ? Color(0xFFD6EAFF) : (solicitudesItem.estadoSolicitud == 'finalizadas' ? Color(0xFFDFF9D2) : (solicitudesItem.estadoSolicitud == 'canceladas' ? Color(0xFFF9DCDF) : Color(0xFFFFF5D6))))),
                                                                                               borderRadius: BorderRadius.circular(24.0),
                                                                                               shape: BoxShape.rectangle,
                                                                                               border: Border.all(
-                                                                                                color: usaEstadosSprint3 ? solicitudStatusForegroundColor(solicitudesItem.estadoSolicitud) : (solicitudesItem.estadoSolicitud == 'entrantes' ? Color(0xFF6C757D) : (solicitudesItem.estadoSolicitud == 'aceptadas' ? Color(0xFF007BFF) : (solicitudesItem.estadoSolicitud == 'finalizadas' ? Color(0xFF388212) : (solicitudesItem.estadoSolicitud == 'canceladas' ? Color(0xFFDC3545) : Color(0xFFD6A100))))),
+                                                                                                color: usaEstadosSprint3 ? solicitudStatusForegroundColor(solicitudesItem.estadoOperativo) : (solicitudesItem.estadoSolicitud == 'entrantes' ? Color(0xFF6C757D) : (solicitudesItem.estadoSolicitud == 'aceptadas' ? Color(0xFF007BFF) : (solicitudesItem.estadoSolicitud == 'finalizadas' ? Color(0xFF388212) : (solicitudesItem.estadoSolicitud == 'canceladas' ? Color(0xFFDC3545) : Color(0xFFD6A100))))),
                                                                                               ),
                                                                                             ),
                                                                                             alignment: AlignmentDirectional(0.0, 0.0),
                                                                                             child: Padding(
                                                                                               padding: EdgeInsetsDirectional.fromSTEB(8.0, 2.0, 8.0, 2.0),
                                                                                               child: Text(
-                                                                                                usaEstadosSprint3 ? solicitudStatusLabel(solicitudesItem.estadoSolicitud) : (solicitudesItem.estadoSolicitud == 'entrantes' ? 'Pendiente' : (solicitudesItem.estadoSolicitud == 'aceptadas' ? 'Activo' : (solicitudesItem.estadoSolicitud == 'canceladas' ? 'Cancelado' : (solicitudesItem.estadoSolicitud == 'finalizadas' ? 'Finalizado' : 'En curso')))),
+                                                                                                usaEstadosSprint3 ? solicitudStatusLabel(solicitudesItem.estadoOperativo) : (solicitudesItem.estadoSolicitud == 'entrantes' ? 'Pendiente' : (solicitudesItem.estadoSolicitud == 'aceptadas' ? 'Activo' : (solicitudesItem.estadoSolicitud == 'canceladas' ? 'Cancelado' : (solicitudesItem.estadoSolicitud == 'finalizadas' ? 'Finalizado' : 'En curso')))),
                                                                                                 maxLines: null,
                                                                                                 style: FlutterFlowTheme.of(context).bodyMedium.override(
                                                                                                       font: GoogleFonts.inter(
                                                                                                         fontWeight: FontWeight.w500,
                                                                                                         fontStyle: FlutterFlowTheme.of(context).bodyMedium.fontStyle,
                                                                                                       ),
-                                                                                                      color: usaEstadosSprint3 ? solicitudStatusForegroundColor(solicitudesItem.estadoSolicitud) : (solicitudesItem.estadoSolicitud == 'entrantes' ? Color(0xFF6C757D) : (solicitudesItem.estadoSolicitud == 'aceptadas' ? Color(0xFF007BFF) : (solicitudesItem.estadoSolicitud == 'finalizadas' ? Color(0xFF388212) : (solicitudesItem.estadoSolicitud == 'canceladas' ? Color(0xFFDC3545) : Color(0xFFD6A100))))),
+                                                                                                      color: usaEstadosSprint3 ? solicitudStatusForegroundColor(solicitudesItem.estadoOperativo) : (solicitudesItem.estadoSolicitud == 'entrantes' ? Color(0xFF6C757D) : (solicitudesItem.estadoSolicitud == 'aceptadas' ? Color(0xFF007BFF) : (solicitudesItem.estadoSolicitud == 'finalizadas' ? Color(0xFF388212) : (solicitudesItem.estadoSolicitud == 'canceladas' ? Color(0xFFDC3545) : Color(0xFFD6A100))))),
                                                                                                       fontSize: 16.0,
                                                                                                       letterSpacing: 0.0,
                                                                                                       fontWeight: FontWeight.w500,
@@ -3185,7 +3228,7 @@ class _DashboardWidgetState extends State<DashboardWidget> {
                                                                 Expanded(
                                                                   flex: 3,
                                                                   child: Text(
-                                                                    'Servicio',
+                                                                    'Fecha',
                                                                     style: FlutterFlowTheme.of(
                                                                             context)
                                                                         .bodyMedium
@@ -3247,11 +3290,10 @@ class _DashboardWidgetState extends State<DashboardWidget> {
                                                         ),
                                                         Builder(
                                                           builder: (context) {
-                                                            final solicitudes =
-                                                                containerVwProfesionalesCompletoRowList
-                                                                    .toList()
-                                                                    .take(4)
-                                                                    .toList();
+                                                            final registros =
+                                                                _resumenRegistrosPorProveedor(
+                                                              containerVwProfesionalesCompletoRowList,
+                                                            );
 
                                                             return ListView
                                                                 .builder(
@@ -3262,13 +3304,15 @@ class _DashboardWidgetState extends State<DashboardWidget> {
                                                               scrollDirection:
                                                                   Axis.vertical,
                                                               itemCount:
-                                                                  solicitudes
+                                                                  registros
                                                                       .length,
                                                               itemBuilder: (context,
-                                                                  solicitudesIndex) {
-                                                                final solicitudesItem =
-                                                                    solicitudes[
-                                                                        solicitudesIndex];
+                                                                  registroIndex) {
+                                                                final registro =
+                                                                    registros[
+                                                                        registroIndex];
+                                                                final proveedorId =
+                                                                    registro.profesionalId!;
                                                                 return Container(
                                                                   width: MediaQuery.sizeOf(
                                                                               context)
@@ -3312,7 +3356,7 @@ class _DashboardWidgetState extends State<DashboardWidget> {
                                                                           child:
                                                                               Text(
                                                                             valueOrDefault<String>(
-                                                                              solicitudesItem.nombreCompleto,
+                                                                              registro.nombreCompleto,
                                                                               '-',
                                                                             ),
                                                                             maxLines: null,
@@ -3334,8 +3378,11 @@ class _DashboardWidgetState extends State<DashboardWidget> {
                                                                           child:
                                                                               Text(
                                                                             valueOrDefault<String>(
-                                                                              solicitudesItem.servicioNombre,
-                                                                              '-',
+                                                                              dateTimeFormat(
+                                                                                "d/M/y",
+                                                                                registro.fechaRegistro,
+                                                                              ),
+                                                                              'Sin fecha',
                                                                             ),
                                                                             maxLines: null,
                                                                             style: FlutterFlowTheme.of(context).bodyMedium.override(
@@ -3360,20 +3407,20 @@ class _DashboardWidgetState extends State<DashboardWidget> {
                                                                             child:
                                                                                 wrapWithModel(
                                                                               model: _model.dropdownProveedorEstadoModels.getModel(
-                                                                                solicitudesIndex.toString(),
-                                                                                solicitudesIndex,
+                                                                                proveedorId,
+                                                                                registroIndex,
                                                                               ),
                                                                               updateCallback: () => safeSetState(() {}),
                                                                               child: DropdownProveedorEstadoWidget(
                                                                                 key: Key(
-                                                                                  'Keyscx_${solicitudesIndex.toString()}',
+                                                                                  'registro_proveedor_$proveedorId',
                                                                                 ),
                                                                                 estadoActual: valueOrDefault<String>(
-                                                                                  solicitudesItem.verificado,
+                                                                                  registro.verificado,
                                                                                   '-',
                                                                                 ),
-                                                                                index: solicitudesIndex,
-                                                                                proveedorId: solicitudesItem.profesionalId!,
+                                                                                index: registroIndex,
+                                                                                proveedorId: proveedorId,
                                                                                 actionnavegacion: () async {
                                                                                   safeSetState(() => _model.containerSupabaseStream2 = null);
                                                                                 },

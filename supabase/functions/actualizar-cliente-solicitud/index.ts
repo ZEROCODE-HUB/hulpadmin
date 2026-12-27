@@ -8,6 +8,7 @@ interface ReqPayload {
   correoElectronico: string
   direccion: string
   ciudad: string
+  nombre_completo?: string
   nombres?: string
   apellidos?: string
   soloContacto?: boolean
@@ -39,15 +40,20 @@ export default {
     const direccion = payload.direccion?.trim() ?? ''
     const ciudad = payload.ciudad?.trim()
     const soloContacto = payload.soloContacto === true
-    const editarNombre = payload.nombres !== undefined || payload.apellidos !== undefined
-    if (editarNombre && (
-      typeof payload.nombres !== 'string' || !payload.nombres.trim() ||
-      typeof payload.apellidos !== 'string'
-    )) {
-      return errorResponse('Ingresa nombres válidos para el cliente', 400)
+    const usaNombreCompleto = payload.nombre_completo !== undefined
+    const usaNombreAnterior = payload.nombres !== undefined || payload.apellidos !== undefined
+    const editarNombre = usaNombreCompleto || usaNombreAnterior
+    const nombreRecibido = usaNombreCompleto
+      ? payload.nombre_completo
+      : typeof payload.nombres === 'string' && typeof payload.apellidos === 'string'
+        ? [payload.nombres, payload.apellidos].join(' ')
+        : undefined
+    const nombreCompleto = typeof nombreRecibido === 'string'
+      ? nombreRecibido.trim().replace(/\s+/g, ' ')
+      : ''
+    if (editarNombre && (!nombreCompleto || [...nombreCompleto].length > 200)) {
+      return errorResponse('Ingresa un nombre completo de hasta 200 caracteres', 400)
     }
-    const nombres = editarNombre ? payload.nombres!.trim() : undefined
-    const apellidos = editarNombre ? payload.apellidos!.trim() : undefined
 
     if (!usuarioId || (correoElectronico && !emailPattern.test(correoElectronico))) {
       return errorResponse('Los datos del cliente no son válidos', 400)
@@ -74,7 +80,7 @@ export default {
 
     const { data: cliente, error: clienteError } = await ctx.supabaseAdmin
       .from('usuarios')
-      .select('id, rol, nombres, apellidos, correo_electronico, telefono, direccion, ciudad')
+      .select('id, rol, nombre_completo, nombres, apellidos, correo_electronico, telefono, direccion, ciudad')
       .eq('id', usuarioId)
       .maybeSingle()
 
@@ -113,7 +119,7 @@ export default {
     const direccionCambio = !soloContacto && (cliente.direccion ?? '') !== direccion
     const ciudadCambio = !soloContacto && (cliente.ciudad ?? '') !== ciudad
     const nombreCambio = editarNombre &&
-      ((cliente.nombres ?? '') !== nombres || (cliente.apellidos ?? '') !== apellidos)
+      (cliente.nombre_completo ?? [cliente.nombres, cliente.apellidos].filter(Boolean).join(' ').trim()) !== nombreCompleto
 
     if (!correoCambio && !telefonoCambio && !direccionCambio && !ciudadCambio && !nombreCambio) {
       return Response.json({ ok: true, changed: false })
@@ -156,11 +162,11 @@ export default {
         .update({
           ...(telefonoCambio ? { telefono: celularQuickAdd ? celular.substring(2) : telefono } : {}),
           ...(correoCambio ? { correo_electronico: correoNuevo } : {}),
-          ...(nombreCambio ? { nombres, apellidos } : {}),
+          ...(nombreCambio ? { nombre_completo: nombreCompleto } : {}),
           ...(!soloContacto ? { direccion, ciudad } : {}),
         })
         .eq('id', usuarioId)
-        .select('id, nombres, apellidos, telefono, correo_electronico, direccion, ciudad')
+        .select('id, nombre_completo, nombres, apellidos, telefono, correo_electronico, direccion, ciudad')
         .single()
 
     if (actualizacionError) {

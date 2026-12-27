@@ -27,7 +27,7 @@ class DireccionesClienteRepository {
   Future<List<UsuariosRow>> buscarClientes(String texto,
       {UsuariosRow? desde}) async {
     final rows = await SupaFlow.client.rpc<List<dynamic>>(
-      'buscar_clientes_solicitud_admin_v1',
+      'buscar_clientes_solicitud_admin_v2',
       params: {
         'p_texto': texto,
         if (desde != null) ...{

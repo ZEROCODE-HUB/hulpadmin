@@ -16,7 +16,6 @@ import '/web/shared/admin_page_spacing.dart';
 import '/custom_code/actions/index.dart' as actions;
 import '/index.dart';
 import 'dart:async';
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:data_table_2/data_table_2.dart' show ColumnSize;
 import 'package:flutter/material.dart';
 import '/components/hulp_input_decoration.dart';
@@ -1002,16 +1001,11 @@ class _Proveedores2WidgetState extends State<Proveedores2Widget> {
                                   controller:
                                       _model.textFieldbuscarTextController,
                                   focusNode: _model.textFieldbuscarFocusNode,
-                                  onChanged: (_) => EasyDebounce.debounce(
-                                    '_model.textFieldbuscarTextController',
-                                    Duration(milliseconds: 2000),
-                                    () async {
-                                      safeSetState(
-                                          () => _model.requestCompleter = null);
-                                      _resetearPaginacionProveedores();
-                                      await _model.waitForRequestCompleted();
-                                    },
-                                  ),
+                                  onChanged: (_) {
+                                    safeSetState(
+                                        () => _model.requestCompleter = null);
+                                    _resetearPaginacionProveedores();
+                                  },
                                   autofocus: false,
                                   obscureText: false,
                                   decoration: decorarInputHulp(context, InputDecoration(

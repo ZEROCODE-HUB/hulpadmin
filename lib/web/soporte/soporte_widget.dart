@@ -17,7 +17,6 @@ import 'dart:ui';
 import '/index.dart';
 import 'dart:async';
 import 'package:aligned_dialog/aligned_dialog.dart';
-import 'package:easy_debounce/easy_debounce.dart';
 import 'package:flutter/material.dart';
 import '/components/hulp_input_decoration.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -74,13 +73,8 @@ class _SoporteWidgetState extends State<SoporteWidget> {
         controller: _model.textController,
         focusNode: _model.textFieldFocusNode,
         trailingPadding: AdminPageSpacing.headerHorizontal(context),
-        onChanged: (_) => EasyDebounce.debounce(
-          '_model.textController',
-          const Duration(milliseconds: 2000),
-          () async {
-            safeSetState(() => _model.requestCompleter = null);
-            await _model.waitForRequestCompleted();
-          },
+        onChanged: (_) => safeSetState(
+          () => _model.requestCompleter = null,
         ),
       );
 
@@ -303,15 +297,8 @@ class _SoporteWidgetState extends State<SoporteWidget> {
                                       child: TextFormField(
                                         controller: _model.textController,
                                         focusNode: _model.textFieldFocusNode,
-                                        onChanged: (_) => EasyDebounce.debounce(
-                                          '_model.textController',
-                                          Duration(milliseconds: 2000),
-                                          () async {
-                                            safeSetState(() =>
-                                                _model.requestCompleter = null);
-                                            await _model
-                                                .waitForRequestCompleted();
-                                          },
+                                        onChanged: (_) => safeSetState(
+                                          () => _model.requestCompleter = null,
                                         ),
                                         autofocus: false,
                                         obscureText: false,
@@ -653,7 +640,7 @@ class _SoporteWidgetState extends State<SoporteWidget> {
                                                                 },
                                                                 child:
                                                                     Container(
-                                                                  height: 48.0,
+                                                                  height: 40.0,
                                                                   decoration:
                                                                       BoxDecoration(
                                                                     color: FlutterFlowTheme.of(
@@ -690,6 +677,7 @@ class _SoporteWidgetState extends State<SoporteWidget> {
                                                                           style: FlutterFlowTheme.of(context)
                                                                               .bodyMedium
                                                                               .override(
+                                                                                fontSize: 16.0,
                                                                                 font: GoogleFonts.inter(
                                                                                   fontWeight: FlutterFlowTheme.of(context).bodyMedium.fontWeight,
                                                                                   fontStyle: FlutterFlowTheme.of(context).bodyMedium.fontStyle,

@@ -1,3 +1,4 @@
+import '/flutter_flow/nombre_completo.dart';
 import '/backend/direcciones_cliente.dart';
 import '/backend/quick_add_cliente.dart';
 import 'package:uuid/uuid.dart';
@@ -18,15 +19,17 @@ class AgregarDireccionClienteWidget extends StatefulWidget {
       required this.nombreCliente,
       required this.repository,
       this.quickAdd,
-      this.nombreInicial = '',
+      this.nombreCompletoInicial = '',
       this.telefonoInicial = '',
+      this.direccionInicial = '',
       this.ciudadInicial});
   final String usuarioId;
   final String nombreCliente;
   final DireccionesClienteRepository repository;
   final QuickAddClienteRepository? quickAdd;
-  final String nombreInicial;
+  final String nombreCompletoInicial;
   final String telefonoInicial;
+  final String direccionInicial;
   final String? ciudadInicial;
   @override
   State<AgregarDireccionClienteWidget> createState() =>
@@ -35,12 +38,12 @@ class AgregarDireccionClienteWidget extends StatefulWidget {
 
 class _AgregarDireccionState extends State<AgregarDireccionClienteWidget> {
   final _form = GlobalKey<FormState>();
-  late final _cliente = TextEditingController(text: widget.nombreInicial);
-  final _apellido = TextEditingController();
+  late final _cliente =
+      TextEditingController(text: widget.nombreCompletoInicial);
   late final _telefono = TextEditingController(text: widget.telefonoInicial);
   final _requestId = const Uuid().v4();
   final _nombre = TextEditingController();
-  final _direccion = TextEditingController();
+  late final _direccion = TextEditingController(text: widget.direccionInicial);
   final _complemento = TextEditingController();
   final _referencia = TextEditingController();
   late final Future<List<CiudadesRow>> _ciudades =
@@ -58,7 +61,6 @@ class _AgregarDireccionState extends State<AgregarDireccionClienteWidget> {
   void dispose() {
     for (final controller in [
       _cliente,
-      _apellido,
       _telefono,
       _nombre,
       _direccion,
@@ -91,8 +93,7 @@ class _AgregarDireccionState extends State<AgregarDireccionClienteWidget> {
       if (widget.quickAdd != null) {
         final result = await widget.quickAdd!.crear(
             requestId: _requestId,
-            nombre: _cliente.text,
-            apellido: _apellido.text,
+            nombreCompleto: normalizarNombreCompleto(_cliente.text),
             telefono: _telefono.text,
             direccion: datos);
         if (!mounted) return;
@@ -101,10 +102,8 @@ class _AgregarDireccionState extends State<AgregarDireccionClienteWidget> {
               context: context,
               builder: (context) => AlertDialog(
                     title: const Text('Cliente existente'),
-                    content: Text('Este celular pertenece a ${[
-                      result.cliente.nombres,
-                      result.cliente.apellidos
-                    ].whereType<String>().join(' ')}. ¿Quieres usar ese cliente?'),
+                    content: Text(
+                        'Este celular pertenece a ${result.cliente.nombreVisible}. ¿Quieres usar ese cliente?'),
                     actions: [
                       TextButton(
                           onPressed: () => Navigator.pop(context, false),
@@ -200,18 +199,8 @@ class _AgregarDireccionState extends State<AgregarDireccionClienteWidget> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (widget.quickAdd != null) ...[
-          _campo('Nombre *', 'Nombre del cliente', _cliente,
-              validator: (v) => (v?.trim().isEmpty ?? true)
-                  ? 'Escribe el nombre'
-                  : v!.trim().length > 200
-                      ? 'Usa hasta 200 caracteres'
-                      : null),
-          _campo('Apellido *', 'Apellido del cliente', _apellido,
-              validator: (v) => (v?.trim().isEmpty ?? true)
-                  ? 'Escribe el apellido'
-                  : v!.trim().length > 200
-                      ? 'Usa hasta 200 caracteres'
-                      : null),
+          _campo('Nombre completo *', 'Nombre completo del cliente', _cliente,
+              validator: validarNombreCompleto),
           _campo('Celular *', '300 123 4567', _telefono,
               validator: (v) => RegExp(r'^573\d{9}$')
                       .hasMatch(normalizarCelularCliente(v ?? ''))
@@ -434,8 +423,7 @@ class _AgregarDireccionState extends State<AgregarDireccionClienteWidget> {
                 actions: [
                   hulpModalCloseButton(
                     text: 'Cancelar',
-                    onPressed:
-                        _guardando ? null : () => Navigator.pop(context),
+                    onPressed: _guardando ? null : () => Navigator.pop(context),
                   ),
                   hulpModalPrimaryButton(
                     context: context,

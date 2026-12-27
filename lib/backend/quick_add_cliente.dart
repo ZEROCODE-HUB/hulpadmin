@@ -24,16 +24,14 @@ class ResultadoQuickAdd {
 class QuickAddClienteRepository {
   Future<ResultadoQuickAdd> crear(
       {required String requestId,
-      required String nombre,
-      required String apellido,
+      required String nombreCompleto,
       required String telefono,
       required Map<String, dynamic> direccion}) async {
     try {
       final response = await SupaFlow.client.functions
           .invoke('crear-cliente-externo', body: {
         'request_id': requestId,
-        'nombre': nombre.trim(),
-        'apellido': apellido.trim(),
+        'nombre_completo': nombreCompleto,
         'telefono': normalizarCelularCliente(telefono),
         'direccion': direccion,
       });

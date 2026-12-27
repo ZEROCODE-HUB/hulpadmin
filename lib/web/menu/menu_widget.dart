@@ -548,7 +548,7 @@ class _MenuWidgetState extends State<MenuWidget> {
                 Padding(
                   padding: EdgeInsetsDirectional.fromSTEB(0.0, 8.0, 0.0, 4.0),
                   child: Text(
-                    menuExpandido ? 'v1.1.0 · 2026-12-17' : 'v1.1.0',
+                    menuExpandido ? 'v1.1.1 · 2026-12-28' : 'v1.1.1',
                     style: FlutterFlowTheme.of(context).bodySmall.override(
                           font: GoogleFonts.inter(
                             fontStyle: FlutterFlowTheme.of(context)

@@ -3,6 +3,11 @@ import 'solicitud_finanzas_form.dart';
 import 'solicitud_responsive_fields.dart';
 import '/components/buscador_cliente_direcciones.dart';
 import '/backend/direcciones_cliente.dart';
+import '/backend/quick_add_cliente.dart';
+import '/components/agregar_direccion_cliente_widget.dart';
+import '/components/aviso_cruce_asignacion.dart';
+import '/backend/agenda_solicitudes.dart';
+import '/backend/solicitudes_lotes.dart';
 import '/components/direcciones_cliente_selector.dart';
 import '/auth/supabase_auth/auth_util.dart';
 import '/backend/schema/structs/index.dart';
@@ -12,9 +17,11 @@ import '/components/item_widget.dart';
 import '/components/fecha_hora_solicitud_widget.dart';
 import '/components/historial_solicitudes_dialog.dart';
 import '/components/hulp_modal_actions.dart';
+import '/components/modal_con_encabezado_fijo.dart';
 import '/components/hulp_numeric_input.dart';
 import '/components/searchable_dropdown_widget.dart';
 import '/components/selector_ubicacion_widget.dart';
+import '/components/texto_copiable.dart';
 import '/flutter_flow/flutter_flow_drop_down.dart';
 import '/flutter_flow/dialog_helpers.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
@@ -30,25 +37,59 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '/components/hulp_input_decoration.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:provider/provider.dart';
+import 'package:uuid/uuid.dart';
 import 'crear_solicitud_model.dart';
 export 'crear_solicitud_model.dart';
+
+part 'crear_solicitud_chat.dart';
+part 'crear_solicitud_mensajes.dart';
 
 class CrearSolicitudWidget extends StatefulWidget {
   const CrearSolicitudWidget({super.key});
 
   @override
-  State<CrearSolicitudWidget> createState() => _CrearSolicitudWidgetState();
+  State<CrearSolicitudWidget> createState() => _CrearSolicitudDialogState();
 }
 
-class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
+class _CrearSolicitudDialogState extends State<CrearSolicitudWidget> {
+  Key _formularioKey = UniqueKey();
+
+  @override
+  Widget build(BuildContext context) => _FormularioCrearSolicitud(
+        key: _formularioKey,
+        onLimpiar: () {
+          FocusManager.instance.primaryFocus?.unfocus();
+          setState(() => _formularioKey = UniqueKey());
+        },
+      );
+}
+
+class _FormularioCrearSolicitud extends StatefulWidget {
+  const _FormularioCrearSolicitud(
+      {required super.key, required this.onLimpiar});
+
+  final VoidCallback onLimpiar;
+
+  @override
+  State<_FormularioCrearSolicitud> createState() =>
+      _CrearSolicitudWidgetState();
+}
+
+class _CrearSolicitudWidgetState extends State<_FormularioCrearSolicitud> {
   late CrearSolicitudModel _model;
   String? _tipoAsignacionSeleccionada;
   String get _tipoAsignacion => _tipoAsignacionSeleccionada ?? 'abierta';
   bool _tipoAsignacionSugeridoPorHistorial = false;
   final _finanzasKey = GlobalKey<SolicitudFinanzasFormState>();
+  final _finanzasPorFecha =
+      <(DateTime, String), GlobalKey<SolicitudFinanzasFormState>>{};
   final _buscadorClienteKey = GlobalKey<BuscadorClienteDireccionesState>();
   int _tabSeleccionado = 0;
+  bool _respaldoWhatsAppAbierto = false;
+  DateTime? _fechaFinanzasSeleccionada;
+  int _revisionPestanasFinanzas = 0;
   DireccionCliente? _direccionGuardada;
   int _revisionMapa = 0;
   int _revisionDirecciones = 0;
@@ -58,6 +99,31 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
   final _fechaHoraKey = GlobalKey<FechaHoraSolicitudWidgetState>();
   DateTime? _selectedServiceDate;
   DateTime? _selectedServiceTime;
+  Set<DateTime> _fechasBase = {};
+  List<DateTime> _fechas = [];
+  bool _repetirCadaSemana = false;
+  DateTime? _fechaConError;
+  bool _guardando = false;
+  bool _cargandoEnvio = false;
+  bool _consultaSinResultado = false;
+  String? _clavePendiente;
+  String? _errorEnvio;
+  Map<String, dynamic>? _lotePendiente;
+  late final SolicitudesLotes _lotes;
+  final _chat = _BorradorSolicitudChat();
+  bool get _permiteLote => FFDevEnvironmentValues.currentEnvironment == 'Test';
+  bool get _esLote => _fechas.length > 1;
+  bool get _serviciosChatCompletos =>
+      _esLote && _fechas.every(_chat.servicios.containsKey);
+  bool get _datosServicioCiudadChatSinConfirmar =>
+      const ['servicio', 'ciudad'].any((campo) =>
+          _chat.pendientes.containsKey(campo) || _chat.revisar.contains(campo));
+  bool get _horasChatCompletas =>
+      _esLote && _fechas.every(_chat.horas.containsKey);
+  bool get _loteConTarifasPorFecha =>
+      _serviciosChatCompletos &&
+      _fechas.map((f) => _chat.servicios[f]!.id).toSet().length > 1;
+  bool get _bloquearDatos => _guardando || _clavePendiente != null;
   DateTime? _horaSugeridaPorHistorial;
   bool _horaEditadaManualmente = false;
   bool _direccionSugeridaPorHistorial = false;
@@ -85,6 +151,25 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
       _model.serviciosDisponiblesRequest ??= ServiciosTable().queryRows(
         queryFn: (q) => q.order('nombre', ascending: true),
       );
+
+  void _actualizarFechas(Set<DateTime> base,
+      {required bool repetirCadaSemana}) {
+    final fechas = fechasParaLote(base, repetirCadaSemana: repetirCadaSemana);
+    if (fechas == null) {
+      _mostrarError(
+          'Elige menos fechas para repetir. El límite es de $maxFechasLote solicitudes.');
+      return;
+    }
+    setState(() {
+      _fechasBase = base;
+      _fechas = fechas;
+      _finanzasPorFecha.removeWhere((clave, _) => !fechas.contains(clave.$1));
+      _repetirCadaSemana = base.isNotEmpty && repetirCadaSemana;
+      _selectedServiceDate = fechas.firstOrNull;
+      _model.datePicked = _fechaHoraSeleccionada;
+      _fechaConError = null;
+    });
+  }
 
   Future<List<VwProfesionalesCompletoRow>> _consultarProfesionalesDisponibles(
     String? servicioId,
@@ -176,16 +261,13 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
     }
   }
 
-  void _seleccionarCliente(UsuariosRow cliente) {
+  void _seleccionarCliente(UsuariosRow cliente, {bool sugerirCiudad = true}) {
     final usuarioId = cliente.id;
     safeSetState(() {
       _limpiarSugerenciasDelHistorial();
       _clienteSeleccionado = cliente;
       _model.usuarioSeleccionadoValue = usuarioId;
-      _clienteNombre = [cliente.nombres, cliente.apellidos]
-          .whereType<String>()
-          .where((v) => v.trim().isNotEmpty)
-          .join(' ');
+      _clienteNombre = cliente.nombreVisible;
       _direccionGuardada = null;
       _model.direccionTextController?.clear();
       _model.coordenadas = null;
@@ -215,7 +297,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
       }
     });
 
-    _aplicarCiudadCliente(cliente);
+    if (sugerirCiudad) _aplicarCiudadCliente(cliente);
   }
 
   bool get _puedeReemplazarServicioConHistorial =>
@@ -501,12 +583,16 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
     String? servicioId,
   ) async {
     final ciudadId = _model.ciudadSeleccValue;
-    if (_tipoAsignacion != 'directa' ||
+    bool permiteSugerirProveedor() =>
+        (_tipoAsignacion == 'directa' || _tipoAsignacionSugeridoPorHistorial) &&
+        !_proveedorEditadoManualmente &&
+        !_datosServicioCiudadChatSinConfirmar;
+
+    if (!permiteSugerirProveedor() ||
         proveedorId == null ||
         proveedorId.isEmpty ||
         servicioId == null ||
-        servicioId.isEmpty ||
-        _proveedorEditadoManualmente) {
+        servicioId.isEmpty) {
       return;
     }
     try {
@@ -516,12 +602,12 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
           _model.usuarioSeleccionadoValue != clienteId ||
           _model.servicioSeleccValue != servicioId ||
           _model.ciudadSeleccValue != ciudadId ||
-          _tipoAsignacion != 'directa' ||
-          _proveedorEditadoManualmente ||
+          !permiteSugerirProveedor() ||
           !proveedores.any((p) => p.profesionalId == proveedorId)) {
         return;
       }
       safeSetState(() {
+        _tipoAsignacionSeleccionada = 'directa';
         _model.proveedorSeleccionadoValue = proveedorId;
         _proveedorSugeridoPorHistorial = true;
       });
@@ -613,6 +699,8 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
   }
 
   void _marcarDireccionComoManual() {
+    _chat.pendientes.remove('direccion');
+    _chat.revisar.remove('direccion');
     safeSetState(() {
       _direccionGuardada = null;
       if (_model.coordenadas != null) _revisionMapa++;
@@ -623,7 +711,10 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
     });
   }
 
-  void _seleccionarCiudadManualmente(String? ciudadId) {
+  void _seleccionarCiudadManualmente(String? ciudadId,
+      {bool desdeChat = false}) {
+    _chat.pendientes.remove('ciudad');
+    _chat.revisar.remove('ciudad');
     safeSetState(() {
       if (ciudadId != _model.ciudadSeleccValue) {
         if (_direccionSugeridaPorHistorial) {
@@ -641,17 +732,26 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
       _model.ciudadPerfilNoDisponible = null;
       _model.ciudadHistorialNoDisponible = null;
     });
+    if (!desdeChat) _reevaluarProfesionalDelChat();
   }
 
-  void _seleccionarServicioManualmente(String? servicioId) {
+  void _seleccionarServicioManualmente(String? servicioId,
+      {bool desdeChat = false}) {
     safeSetState(() {
       _establecerServicioSeleccionado(servicioId);
+      if (servicioId == null) _model.precioss = null;
+      if (!desdeChat) {
+        _chat.servicios.clear();
+        _chat.pendientes.remove('servicio');
+        _chat.revisar.remove('servicio');
+      }
       _model.servicioSugeridoPorHistorial = false;
       _model.servicioEditadoManualmente = true;
       _model.servicioHistorialNoDisponible = null;
     });
     if (servicioId == null) return;
     unawaited(_cargarPrecioServicio(servicioId));
+    if (!desdeChat) _reevaluarProfesionalDelChat();
   }
 
   Future<void> _cargarPrecioServicio(String servicioId) async {
@@ -677,6 +777,12 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
   void initState() {
     super.initState();
     _model = createModel(context, () => CrearSolicitudModel());
+    unawaited(initializeDateFormatting('es_CO'));
+    if (_permiteLote) {
+      _lotes = SolicitudesLotes();
+      _cargandoEnvio = true;
+      unawaited(_cargarEnvioPendiente());
+    }
 
     _model.descripcionTextController ??= TextEditingController();
     _model.descripcionFocusNode ??= FocusNode();
@@ -695,6 +801,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
 
   @override
   void dispose() {
+    _chat.texto.dispose();
     _model.maybeDispose();
 
     super.dispose();
@@ -702,85 +809,197 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
 
   @override
   Widget build(BuildContext context) {
-    return Align(
-      alignment: AlignmentDirectional.center,
-      child: Padding(
-        padding: EdgeInsets.symmetric(
-            vertical: 12,
-            horizontal: MediaQuery.sizeOf(context).width < 700 ? 8 : 0),
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 1200.0),
-          decoration: BoxDecoration(
-            color: FlutterFlowTheme.of(context).secondaryBackground,
-            borderRadius: BorderRadius.circular(20.0),
-          ),
-          child: Form(
-            key: _model.formKey,
-            autovalidateMode: AutovalidateMode.disabled,
-            child: Padding(
-              padding: const EdgeInsets.all(24.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _buildHeader(context),
-                  const SizedBox(height: 8),
-                  _buildTabs(context),
-                  const SizedBox(height: 20),
-                  Flexible(
-                    child: IndexedStack(
-                      index: _tabSeleccionado,
-                      children: [
-                        SingleChildScrollView(
-                          key: const PageStorageKey('crear-solicitud-datos'),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+    return PopScope(
+      canPop: !_guardando,
+      child: Align(
+        alignment: AlignmentDirectional.center,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+              vertical: 12,
+              horizontal: MediaQuery.sizeOf(context).width < 700 ? 8 : 0),
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 1200.0),
+            decoration: BoxDecoration(
+              color: FlutterFlowTheme.of(context).secondaryBackground,
+              borderRadius: BorderRadius.circular(20.0),
+            ),
+            child: Form(
+              key: _model.formKey,
+              autovalidateMode: AutovalidateMode.disabled,
+              child: Padding(
+                padding: const EdgeInsets.all(24.0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _buildHeader(context),
+                    const SizedBox(height: 8),
+                    if (_cargandoEnvio) const LinearProgressIndicator(),
+                    if (_clavePendiente != null) _buildEnvioPendiente(),
+                    _buildTabs(context),
+                    const SizedBox(height: 20),
+                    Flexible(
+                      child: AbsorbPointer(
+                        absorbing: _bloquearDatos,
+                        child: ExcludeFocus(
+                          excluding: _bloquearDatos,
+                          child: IndexedStack(
+                            index: _tabSeleccionado,
                             children: [
-                              _buildTwoColumnRow(
-                                _buildUsuarioField(context),
-                                _buildProfesionalField(context),
+                              SingleChildScrollView(
+                                key: const PageStorageKey(
+                                    'crear-solicitud-datos'),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (_permiteLote) ...[
+                                      _buildTextoChat(context),
+                                      const SizedBox(height: 16),
+                                    ],
+                                    if (_esLote) ...[
+                                      _buildTablaFechas(context),
+                                      const SizedBox(height: 16),
+                                    ],
+                                    _buildTwoColumnRow(
+                                      _marcarCampoChat('cliente',
+                                          _buildUsuarioField(context)),
+                                      _buildProfesionalField(context),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _buildTwoColumnRow(
+                                      _buildServicioField(context),
+                                      _marcarCampoChat(
+                                          'ciudad', _buildCiudadField(context)),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _buildTwoColumnRow(
+                                      _marcarCampoChat('fecha',
+                                          _buildFechaHoraField(context)),
+                                      _marcarCampoChat(
+                                          'direccion',
+                                          _buildDireccionYUbicacionField(
+                                              context)),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _buildTwoColumnRow(
+                                      _marcarCampoChat('descripcion',
+                                          _buildDescripcionField(context)),
+                                      _buildNotasField(context),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    _buildMensajesAlta(context),
+                                  ],
+                                ),
                               ),
-                              const SizedBox(height: 16),
-                              _buildTwoColumnRow(
-                                _buildServicioField(context),
-                                _buildCiudadField(context),
-                              ),
-                              const SizedBox(height: 16),
-                              _buildTwoColumnRow(
-                                _buildFechaHoraField(context),
-                                _buildDireccionYUbicacionField(context),
-                              ),
-                              const SizedBox(height: 16),
-                              _buildTwoColumnRow(
-                                _buildDescripcionField(context),
-                                _buildNotasField(context),
+                              SingleChildScrollView(
+                                key: const PageStorageKey(
+                                    'crear-solicitud-finanzas'),
+                                child: _buildFinanzasAlta(context),
                               ),
                             ],
                           ),
                         ),
-                        SingleChildScrollView(
-                          key: const PageStorageKey('crear-solicitud-finanzas'),
-                          child: SupaFlow.finanzasV1Habilitadas
-                              ? SolicitudFinanzasForm(
-                                  key: _finanzasKey,
-                                  disposicionCrear: true,
-                                  clienteId: _model.usuarioSeleccionadoValue,
-                                  precioLista:
-                                      _model.precioss?.firstOrNull?.precio ?? 0,
-                                )
-                              : _buildTwoColumnRow(
-                                  _buildPrecioField(context),
-                                  _buildPreciosAdicionalesSection(context),
-                                ),
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  _buildFooter(context),
-                ],
+                    const SizedBox(height: 16),
+                    _buildFooter(context),
+                  ],
+                ),
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFinanzasAlta(BuildContext context) {
+    final theme = FlutterFlowTheme.of(context);
+    final fecha = !_esLote
+        ? null
+        : _fechas.contains(_fechaFinanzasSeleccionada)
+            ? _fechaFinanzasSeleccionada
+            : _fechas.first;
+    final servicio = fecha == null
+        ? null
+        : _chat.servicios[fecha] ?? _model.precioss?.firstOrNull;
+    if (fecha != null && servicio != null && _tabSeleccionado == 1) {
+      _finanzasPorFecha.putIfAbsent(
+          (fecha, servicio.id), () => GlobalKey<SolicitudFinanzasFormState>());
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (fecha != null) ...[
+          DefaultTabController(
+            key: ValueKey((
+              _fechas.map(claveDiaAgenda).join(','),
+              _revisionPestanasFinanzas
+            )),
+            length: _fechas.length,
+            initialIndex: _fechas.indexOf(fecha),
+            child: TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              labelColor: theme.primary,
+              unselectedLabelColor: theme.secondaryText,
+              indicatorColor: theme.primary,
+              dividerColor: theme.alternate,
+              onTap: (indice) =>
+                  setState(() => _fechaFinanzasSeleccionada = _fechas[indice]),
+              tabs: [
+                for (final dia in _fechas) Tab(text: _fechaCorta(dia)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (servicio != null) Text(servicio.nombre, style: theme.titleMedium),
+          const SizedBox(height: 12),
+        ],
+        if (SupaFlow.finanzasV1Habilitadas) ...[
+          Offstage(
+            offstage: _esLote,
+            child: ExcludeFocus(
+              excluding: _esLote,
+              child: SolicitudFinanzasForm(
+                key: _finanzasKey,
+                disposicionCrear: true,
+                clienteId: _model.usuarioSeleccionadoValue,
+                precioLista: _model.precioss?.firstOrNull?.precio ?? 0,
+              ),
+            ),
+          ),
+          if (_esLote)
+            for (final dia in _fechas) _buildFinanzasFecha(dia, fecha),
+          if (_esLote && servicio == null)
+            const Text(
+                'Selecciona el servicio para ver su desglose financiero.'),
+        ] else
+          _buildTwoColumnRow(_buildPrecioField(context),
+              _buildPreciosAdicionalesSection(context)),
+      ],
+    );
+  }
+
+  Widget _buildFinanzasFecha(DateTime dia, DateTime? seleccionada) {
+    final servicio = _chat.servicios[dia] ?? _model.precioss?.firstOrNull;
+    final key = servicio == null ? null : _finanzasPorFecha[(dia, servicio.id)];
+    if (key == null || servicio == null) return const SizedBox.shrink();
+    final visible = dia == seleccionada;
+    final comun = _loteConTarifasPorFecha ? null : _finanzasKey.currentState;
+    return Offstage(
+      offstage: !visible,
+      child: ExcludeFocus(
+        excluding: !visible,
+        child: SolicitudFinanzasForm(
+          key: key,
+          disposicionCrear: true,
+          clienteId: _model.usuarioSeleccionadoValue,
+          precioLista: servicio.precio,
+          borradorInicial:
+              comun == null || comun.widget.precioLista != servicio.precio
+                  ? null
+                  : (entradas: comun.entradas, items: comun.itemsGuardado),
         ),
       ),
     );
@@ -814,7 +1033,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
                   ),
                 ),
                 child: TextButton(
-                  onPressed: index == 2
+                  onPressed: index == 2 || _guardando
                       ? null
                       : () => safeSetState(() => _tabSeleccionado = index),
                   style: TextButton.styleFrom(
@@ -852,13 +1071,27 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
       child: hulpModalActionRow(
         actions: [
           hulpModalCloseButton(
+            text: 'Limpiar todos los campos',
+            onPressed:
+                _bloquearDatos || _cargandoEnvio ? null : widget.onLimpiar,
+          ),
+          hulpModalCloseButton(
             text: 'Cancelar',
-            onPressed: () => Navigator.pop(context),
+            onPressed: _guardando ? null : () => Navigator.pop(context),
           ),
           hulpModalPrimaryButton(
             context: context,
-            onPressed: () => _guardarSolicitud(context),
-            text: 'Crear solicitud',
+            onPressed: _bloquearDatos ||
+                    _chat.procesando ||
+                    _cargandoEnvio ||
+                    (_permiteLote && _fechas.isEmpty)
+                ? null
+                : () => _guardarSolicitud(context),
+            text: _guardando
+                ? 'Guardando…'
+                : _esLote
+                    ? 'Crear ${_fechas.length} solicitudes'
+                    : 'Crear solicitud',
           ),
         ],
       ),
@@ -883,7 +1116,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
           tooltip: 'Cerrar',
           constraints: const BoxConstraints(minWidth: 48.0, minHeight: 48.0),
           padding: const EdgeInsets.all(12.0),
-          onPressed: () => Navigator.pop(context),
+          onPressed: _guardando ? null : () => Navigator.pop(context),
           icon: Icon(
             Icons.close,
             color: FlutterFlowTheme.of(context).primaryText,
@@ -960,6 +1193,8 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
           clienteSeleccionado: _clienteSeleccionado,
           ciudadInicial: _model.ciudadSeleccValue,
           onSeleccion: (seleccion) {
+            _chat.pendientes.remove('cliente');
+            _chat.revisar.remove('cliente');
             _seleccionarCliente(seleccion.cliente);
             if (seleccion.direccion != null) {
               _aplicarDireccionGuardada(seleccion.direccion!);
@@ -971,6 +1206,28 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
             );
           },
         ),
+        if ((_chat.pendientes.containsKey('cliente') ||
+                _chat.revisar.contains('cliente')) &&
+            _chat.clientes.isNotEmpty)
+          Wrap(
+            spacing: 8,
+            children: [
+              for (final candidato in _chat.clientes.take(8))
+                OutlinedButton(
+                  onPressed: () => _elegirClienteDesdeChat(candidato),
+                  child: Text(
+                      '${candidato.nombreVisible} · ${candidato.telefono ?? ''}'),
+                ),
+            ],
+          )
+        else if (_chat.pendientes.containsKey('cliente') &&
+            (_chat.telefono != null || _chat.nombre != null)) ...[
+          Text('${_chat.nombre ?? ''} ${_chat.telefono ?? ''} (cliente nuevo)'
+              .trim()),
+          TextButton(
+              onPressed: _altaClienteDesdeChat,
+              child: const Text('Crear cliente nuevo')),
+        ],
       ],
     );
   }
@@ -978,6 +1235,8 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
   Widget _buildProfesionalField(BuildContext context) {
     if (SupaFlow.sprint4Habilitado) {
       final directa = _tipoAsignacion == 'directa';
+      final coincidencias =
+          directa ? const <String, String>{} : _profesionalesDelChat;
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1001,9 +1260,44 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
                 _buildFieldLabel(
                     context, directa ? 'Profesional *' : 'Profesional'),
                 const SizedBox(height: 8.0),
-                directa
-                    ? _buildProfesionalSelector(context)
-                    : _profesionalInactivo('Seleccionar profesional...'),
+                if (coincidencias.isNotEmpty) ...[
+                  _marcarCampoChat(
+                    'profesional',
+                    _profesionalInactivo(
+                        _chat.profesional ?? 'Seleccionar profesional...'),
+                    pendiente: 'Selecciona una coincidencia para asignar.',
+                  ),
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final opcion in coincidencias.entries)
+                        OutlinedButton(
+                          onPressed: _bloquearDatos || _chat.procesando
+                              ? null
+                              : () => _elegirProfesionalDelChat(opcion.key),
+                          child: Text(opcion.value),
+                        ),
+                    ],
+                  ),
+                ] else
+                  _marcarCampoChat(
+                    'profesional',
+                    directa
+                        ? (_model.servicioSeleccValue == null &&
+                                _model.proveedorSeleccionadoValue != null &&
+                                _chat.profesionalResuelta != null
+                            ? _profesionalInactivo(_chat.profesionalResuelta!)
+                            : _buildProfesionalSelector(context))
+                        : _profesionalInactivo(_chat.mismaProfesional && _esLote
+                            ? 'La misma para los ${_fechas.length} días'
+                            : _chat.profesional ??
+                                'Seleccionar profesional...'),
+                  ),
+                if (directa && _model.proveedorSeleccionadoValue != null)
+                  AvisoCruceAsignacion(
+                    profesionalId: _model.proveedorSeleccionadoValue,
+                    horarios: _horariosAsignacion(),
+                  ),
               ],
             ),
           ),
@@ -1019,6 +1313,23 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
         _buildProfesionalSelector(context),
       ],
     );
+  }
+
+  List<HorarioAsignacion> _horariosAsignacion() {
+    final hora = _selectedServiceTime;
+    final horaComun = hora == null ? null : TimeOfDay.fromDateTime(hora);
+    final fechas = _fechas.isNotEmpty
+        ? _fechas
+        : <DateTime>[if (_selectedServiceDate != null) _selectedServiceDate!];
+    final horarios = <HorarioAsignacion>[];
+    for (final fecha in fechas) {
+      final servicio = _chat.servicios[fecha]?.id ?? _model.servicioSeleccValue;
+      final horaFecha = _chat.horas[fecha] ?? horaComun;
+      if (servicio != null && horaFecha != null) {
+        horarios.add((fecha: fecha, hora: horaFecha, servicioId: servicio));
+      }
+    }
+    return horarios;
   }
 
   Widget _buildTipoAsignacionSelector(BuildContext context) {
@@ -1049,10 +1360,13 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
           ],
           onChanged: (tipo) => setState(() {
             _tipoAsignacionSeleccionada = tipo;
+            _chat.profesionales = {};
             _tipoAsignacionSugeridoPorHistorial = false;
+            _chat.aplicados.remove('asignacion');
             if (tipo != 'directa') {
               _model.proveedorSeleccionadoValue = null;
               _proveedorSugeridoPorHistorial = false;
+              _chat.aplicados.remove('profesional');
             }
           }),
         ),
@@ -1121,7 +1435,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
           );
         }
         final proveedores = porProveedor(snapshot.data!).toList()
-          ..sort((a, b) => (a.nombres ?? '').compareTo(b.nombres ?? ''));
+          ..sort((a, b) => a.nombreVisible.compareTo(b.nombreVisible));
         if (sprint4 && proveedores.isEmpty) {
           return _profesionalInactivo('No hay profesionales disponibles');
         }
@@ -1132,15 +1446,14 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
               .toList(),
           labels: proveedores
               .where((p) => (p.profesionalId ?? '').isNotEmpty)
-              .map((p) =>
-                  p.nombreCompleto ??
-                  '${p.nombres ?? ''} ${p.apellidos ?? ''}'.trim())
+              .map((p) => p.nombreCompleto ?? p.nombreVisible)
               .toList(),
           selectedValue: _model.proveedorSeleccionadoValue,
           onChanged: (val) => safeSetState(() {
             _model.proveedorSeleccionadoValue = val;
             _proveedorSugeridoPorHistorial = false;
             _proveedorEditadoManualmente = true;
+            _chat.aplicados.remove('profesional');
           }),
           hint: sprint4 ? 'Seleccionar profesional...' : 'Sin asignar',
         );
@@ -1161,16 +1474,35 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
               return _buildLoadingField(context);
             }
             final servicios = snapshot.data!;
+            final resumeServicios =
+                _esLote && _fechas.any(_chat.duraciones.containsKey);
             return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SearchableDropdown(
-                  values: servicios.map((s) => s.id).toList(),
-                  labels: servicios.map((s) => s.nombre).toList(),
-                  selectedValue: _model.servicioSeleccValue,
-                  onChanged: _seleccionarServicioManualmente,
-                  hint: 'Seleccione el servicio',
-                ),
+                _marcarCampoChat(
+                    'servicio',
+                    SearchableDropdown(
+                      values: servicios.map((s) => s.id).toList(),
+                      labels: servicios.map((s) => s.nombre).toList(),
+                      selectedValue: _model.servicioSeleccValue,
+                      onChanged: _seleccionarServicioManualmente,
+                      displayLabel: resumeServicios
+                          ? '${_fechas.length} servicios (ver arriba)'
+                          : null,
+                      hint: _chat.servicio ?? 'Seleccione el servicio',
+                    )),
+                if (_chat.pendientes.containsKey('servicio') &&
+                    _chat.opciones.isNotEmpty)
+                  Wrap(
+                    spacing: 6,
+                    children: [
+                      for (final opcion in _chat.opciones.take(8))
+                        OutlinedButton(
+                          onPressed: () => _elegirJornadaDelChat(opcion),
+                          child: Text(opcion.nombre),
+                        ),
+                    ],
+                  ),
                 if (_model.servicioSugeridoPorHistorial) ...[
                   const SizedBox(height: 6.0),
                   Text(
@@ -1298,19 +1630,49 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildFieldLabel(context, 'Fecha *'),
+        _buildFieldLabel(context,
+            _permiteLote ? 'Fechas * · puedes elegir varias' : 'Fecha *'),
         const SizedBox(height: 8.0),
         FechaHoraSolicitudWidget(
           key: _fechaHoraKey,
-          firstDate: getCurrentTimestamp,
+          firstDate:
+              _permiteLote ? diaBogota(DateTime.now()) : getCurrentTimestamp,
+          calendarioCompacto: _permiteLote,
+          selectedDates: _fechasBase,
+          generatedDates: _fechas.toSet().difference(_fechasBase),
+          maxDates: maxFechasLote,
+          onDatesChanged: _permiteLote
+              ? (fechas) {
+                  _chat.fechasPendientes = false;
+                  _chat.pendientes.remove('fecha');
+                  _chat.revisar.remove('fecha');
+                  _chat.servicios
+                      .removeWhere((fecha, _) => !fechas.contains(fecha));
+                  _chat.horas
+                      .removeWhere((fecha, _) => !fechas.contains(fecha));
+                  _chat.duraciones
+                      .removeWhere((fecha, _) => !fechas.contains(fecha));
+                  _actualizarFechas(fechas,
+                      repetirCadaSemana: _repetirCadaSemana);
+                }
+              : null,
+          onRepeatWeekly: _permiteLote
+              ? () => _actualizarFechas(_fechasBase, repetirCadaSemana: true)
+              : null,
+          onClearRepeat: _repetirCadaSemana
+              ? () => _actualizarFechas(_fechasBase, repetirCadaSemana: false)
+              : null,
+          lastDate: _permiteLote ? DateTime(2050, 1, 31) : null,
           initialTime: _horaSugeridaPorHistorial,
           showInstructions: false,
-          timeLabel: 'Hora *',
+          timeLabel: _esLote ? 'Hora * (todas las fechas)' : 'Hora *',
           onDateChanged: (date) {
             _selectedServiceDate = date;
             _updateSelectedServiceDateTime();
           },
           onTimeChanged: (time) {
+            _chat.horas.clear();
+            if (!_chat.fechasPendientes) _chat.pendientes.remove('fecha');
             _horaEditadaManualmente = true;
             _selectedServiceTime = time;
             _updateSelectedServiceDateTime();
@@ -1320,7 +1682,122 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
     );
   }
 
+  String _fechaCorta(DateTime fecha) =>
+      DateFormat('EEE d MMM y', 'es_CO').format(fecha);
+
+  Widget _buildTablaFechas(BuildContext context) {
+    final theme = FlutterFlowTheme.of(context);
+    final hora = formatHoraSolicitud(_selectedServiceTime);
+    final servicio = _model.precioss?.firstOrNull?.nombre;
+    final hoy = diaBogota(DateTime.now());
+    const ventanaPublicacion = Duration(days: 3);
+    final publicaciones = <DateTime, DateTime>{};
+    if (_tipoAsignacion == 'abierta') {
+      for (final fecha in _fechas) {
+        final publicacion = DateTime.utc(fecha.year, fecha.month, fecha.day)
+            .subtract(ventanaPublicacion);
+        if (publicacion.isAfter(hoy)) publicaciones[fecha] = publicacion;
+      }
+    }
+    String avisoPublicacion(DateTime? fecha) {
+      if (fecha == null) return '';
+      final dia = DateFormat('EEE', 'es_CO').format(fecha).replaceAll('.', '');
+      return 'Faltan más de 3 días: se publica sola el $dia. ${fecha.day}';
+    }
+
+    const espacio = EdgeInsets.symmetric(horizontal: 12, vertical: 8);
+    final borde = theme.primary.withValues(alpha: 0.25);
+    final fondo = theme.primary.withValues(alpha: 0.08);
+    Widget celda(String texto, {bool titulo = false}) => Padding(
+          padding: espacio,
+          child: Text(
+            texto,
+            style: theme.bodySmall.copyWith(
+              fontWeight: titulo ? FontWeight.w600 : FontWeight.normal,
+            ),
+          ),
+        );
+    return Container(
+      decoration: BoxDecoration(
+        border: Border.all(color: borde),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            color: fondo,
+            padding: espacio,
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 16,
+              runSpacing: 4,
+              children: [
+                Text(
+                    _chat.duraciones.isNotEmpty
+                        ? '${_fechas.length} servicios detectados en el chat'
+                        : '${_fechas.length} servicios por crear',
+                    style: theme.bodyMedium.copyWith(
+                      color: theme.primary,
+                      fontWeight: FontWeight.w600,
+                    )),
+                Text('Una solicitud por fecha, cada una con su propio ticket.',
+                    style: theme.bodySmall),
+              ],
+            ),
+          ),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 240),
+            child: SingleChildScrollView(
+              child: Table(
+                columnWidths: {
+                  0: const FlexColumnWidth(2),
+                  1: const FlexColumnWidth(1),
+                  2: const FlexColumnWidth(2.5),
+                  if (publicaciones.isNotEmpty) 3: const FlexColumnWidth(3),
+                },
+                defaultVerticalAlignment: TableCellVerticalAlignment.middle,
+                border: TableBorder(horizontalInside: BorderSide(color: borde)),
+                children: [
+                  TableRow(children: [
+                    celda('Fecha', titulo: true),
+                    celda('Hora', titulo: true),
+                    celda('Servicio', titulo: true),
+                    if (publicaciones.isNotEmpty)
+                      celda('Publicación', titulo: true),
+                  ]),
+                  for (final fecha in _fechas)
+                    TableRow(
+                      decoration: fecha == _fechaConError
+                          ? BoxDecoration(
+                              color: theme.error.withValues(alpha: 0.08))
+                          : null,
+                      children: [
+                        celda(_fechaCorta(fecha)),
+                        celda(_chat.horas[fecha]?.format(context) ??
+                            (hora.isEmpty ? '—' : hora)),
+                        celda(_chat.servicios[fecha]?.nombre ??
+                            servicio ??
+                            (_chat.duraciones[fecha] == null
+                                ? '—'
+                                : '${_chat.servicio ?? 'Servicio'} ${_chat.duraciones[fecha]} horas')),
+                        if (publicaciones.isNotEmpty)
+                          celda(avisoPublicacion(publicaciones[fecha])),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _aplicarDireccionGuardada(DireccionCliente direccion) {
+    _chat.pendientes.remove('direccion');
+    _chat.revisar.remove('direccion');
     safeSetState(() {
       _direccionGuardada = direccion;
       _model.direccionTextController.text = direccion.completa;
@@ -1350,6 +1827,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
             nombreCliente: _clienteNombre,
             seleccionada: _direccionGuardada?.id,
             onSinDirecciones: () {
+              if (_chat.aplicados['cliente'] != null) return;
               final clienteId = _model.usuarioSeleccionadoValue;
               UsuariosTable()
                   .queryRows(queryFn: (q) => q.eqOrNull('id', clienteId))
@@ -1412,6 +1890,8 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
           },
           onDireccionSugerida: (valor) {
             safeSetState(() {
+              _chat.pendientes.remove('direccion');
+              _chat.revisar.remove('direccion');
               _direccionGuardada = null;
               _model.direccionTextController?.text = valor;
               _model.direccionSugeridaPorCliente = false;
@@ -1443,6 +1923,10 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
             etiqueta: 'Descripción',
           ),
           cursorColor: FlutterFlowTheme.of(context).primaryText,
+          onChanged: (texto) => setState(() {
+            if (texto.trim().isNotEmpty) _chat.pendientes.remove('descripcion');
+            _chat.revisar.remove('descripcion');
+          }),
           validator:
               _model.descripcionTextControllerValidator.asValidator(context),
         ),
@@ -1473,107 +1957,388 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
     );
   }
 
-  Future<void> _guardarSolicitud(BuildContext context) async {
-    if (_model.formKey.currentState == null ||
-        !_model.formKey.currentState!.validate() ||
-        _model.servicioSeleccValue == null) {
-      return;
-    }
-    if (_model.ciudadSeleccValue == null || _model.ciudadSeleccValue == '') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Seleccione la ciudad')),
-      );
-      return;
-    }
-    if (!(_fechaHoraKey.currentState?.validate() ?? false)) {
-      return;
-    }
-    if (_selectedServiceDate == null ||
-        DateUtils.dateOnly(_selectedServiceDate!)
-            .isBefore(DateUtils.dateOnly(getCurrentTimestamp))) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('Selecciona una fecha de hoy en adelante.')),
-      );
-      return;
-    }
-
-    if (SupaFlow.finanzasV1Habilitadas &&
-        !(_finanzasKey.currentState?.validar() ?? false)) return;
-
+  Future<void> _cargarEnvioPendiente() async {
     try {
-      final tieneProfesional = (!SupaFlow.sprint4Habilitado || _tipoAsignacion == 'directa') &&
-              _model.proveedorSeleccionadoValue != null &&
-              _model.proveedorSeleccionadoValue != '';
-      if (SupaFlow.sprint4Habilitado &&
-          _tipoAsignacion == 'directa' &&
-          !tieneProfesional) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Selecciona un profesional para la asignación directa.'),
-        ));
-        return;
-      }
-      if (tieneProfesional &&
-          !await profesionalPuedeRecibirSolicitudes(
-              _model.proveedorSeleccionadoValue)) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'El profesional seleccionado ya no está disponible. Elige otro o continúa sin asignar.',
+      final clave = await _lotes.clavePendiente();
+      if (mounted) setState(() => _clavePendiente = clave);
+    } catch (_) {
+      _mostrarError('No se pudo leer el último envío de este navegador.');
+    } finally {
+      if (mounted) setState(() => _cargandoEnvio = false);
+    }
+  }
+
+  Widget _buildEnvioPendiente() => Padding(
+        padding: const EdgeInsets.only(bottom: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(_errorEnvio ??
+                (_guardando
+                    ? 'Guardando el lote…'
+                    : 'Hay un envío pendiente de verificar.')),
+            if (!_guardando)
+              Wrap(
+                spacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: () => _resolverLote('recuperar_lote_admin'),
+                    child: const Text('Consultar tickets'),
+                  ),
+                  if (_lotePendiente != null)
+                    OutlinedButton(
+                      onPressed: () => _resolverLote('crear_lote_admin'),
+                      child: const Text('Reintentar guardado'),
+                    ),
+                  if (_consultaSinResultado)
+                    TextButton(
+                      onPressed: () => _resolverLote('descartar_lote_admin'),
+                      child: const Text('Cerrar envío sin tickets'),
+                    ),
+                ],
+              ),
+          ],
+        ),
+      );
+
+  void _mostrarError(String mensaje, {DateTime? fecha}) {
+    if (!mounted) return;
+    setState(() => _fechaConError = fecha);
+    final dia = fecha == null
+        ? ''
+        : '${MaterialLocalizations.of(context).formatCompactDate(fecha)} · ';
+    unawaited(showMapSafeDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        final theme = FlutterFlowTheme.of(dialogContext);
+        return Dialog(
+          backgroundColor: theme.secondaryBackground,
+          shape:
+              RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+          constraints: const BoxConstraints(maxWidth: 520),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: ModalConEncabezadoFijo(
+              fijarPie: true,
+              encabezado: EncabezadoModal(
+                titulo: Text('Revisa la solicitud',
+                    textAlign: TextAlign.center, style: theme.titleLarge),
+              ),
+              cuerpo: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const SizedBox(height: 12),
+                  Text('$dia$mensaje', style: theme.bodyMedium),
+                  const SizedBox(height: 20),
+                  KeyedSubtree(
+                    key: modalFixedFooterKey,
+                    child: hulpModalActionRow(actions: [
+                      hulpModalPrimaryButton(
+                        context: dialogContext,
+                        text: 'Entendido',
+                        onPressed: () => Navigator.of(dialogContext).pop(),
+                      ),
+                    ]),
+                  ),
+                ],
               ),
             ),
-          );
-        }
+          ),
+        );
+      },
+    ));
+  }
+
+  Future<void> _resolverLote(String accion) async {
+    final clave = _clavePendiente;
+    if (_guardando || clave == null) return;
+    final crear = accion == 'crear_lote_admin';
+    setState(() {
+      _guardando = true;
+      _errorEnvio = null;
+      _consultaSinResultado = false;
+    });
+    try {
+      if (crear) await _lotes.recordar(clave);
+      final resultado = await _lotes.enviar(accion, clave,
+          lote: crear ? _lotePendiente : null);
+      if (!mounted) return;
+      if (resultado == null) {
+        setState(() {
+          _consultaSinResultado = true;
+          _errorEnvio = 'Todavía no hay tickets para este envío.';
+        });
         return;
       }
-      await SolicitudesServicioTable().insert({
-        if (SupaFlow.finanzasV1Habilitadas)
-          '_finanzas': _finanzasKey.currentState!.entradas,
-        if (SupaFlow.finanzasV1Habilitadas)
-          '_items': _finanzasKey.currentState!.itemsGuardado,
+      if (resultado.isNotEmpty) {
+        await showDialog<void>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: Text('${resultado.length} solicitudes creadas'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final fila in resultado)
+                    Text('${fila['fecha']} · Ticket #${fila['ticket']}'),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Volver a solicitudes'),
+              ),
+            ],
+          ),
+        );
+      }
+      await _lotes.olvidar(clave);
+      final siguiente =
+          resultado.isEmpty ? await _lotes.clavePendiente() : null;
+      if (!mounted) return;
+      setState(() {
+        _guardando = false;
+        _clavePendiente = siguiente;
+        _lotePendiente = null;
+      });
+      if (resultado.isNotEmpty) Navigator.pop(context);
+    } on FunctionException catch (error) {
+      final detalle = error.details;
+      final mensaje = detalle is Map ? detalle['message'] as String? : null;
+      if (error.status == 422 && crear) {
+        try {
+          await _lotes.olvidar(clave);
+        } catch (_) {
+          if (mounted) {
+            setState(
+                () => _errorEnvio = 'Consulta el estado del último envío.');
+          }
+          return;
+        }
+        if (!mounted) return;
+        final fecha =
+            detalle is Map ? DateTime.tryParse('${detalle['fecha']}') : null;
+        setState(() {
+          _clavePendiente = null;
+          _lotePendiente = null;
+          _tabSeleccionado = 0;
+        });
+        _mostrarError(mensaje ?? 'Revisa los datos del lote.', fecha: fecha);
+      } else if (mounted) {
+        setState(
+            () => _errorEnvio = mensaje ?? 'No se pudo confirmar el envío.');
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() => _errorEnvio =
+            'No se pudo confirmar el envío. Consulta los tickets antes de continuar.');
+      }
+    } finally {
+      if (mounted) setState(() => _guardando = false);
+    }
+  }
+
+  Map<String, dynamic> _datosComunes({required bool tieneProfesional}) => {
         'usuario_id': _model.usuarioSeleccionadoValue,
         'descripcion': _model.descripcionTextController.text,
         'ubicacion': _model.direccionTextController.text,
         'direccion_usuario_id': _direccionGuardada?.id,
-        'fecha': supaSerialize<DateTime>(
-            functions.formatTimestamp(_model.datePicked!, true)),
-        'hora': supaSerialize<PostgresTime>(
-            PostgresTime(functions.formatTimestamp(_model.datePicked!, false))),
-        'precio':
-            valueOrDefault<double>(_model.precioss?.firstOrNull?.precio, 0.0),
-        'estado':
-            tieneProfesional && !usaEstadosSprint3 ? 'aceptadas' : 'entrantes',
-        'servicio_id': _model.servicioSeleccValue,
-        'estado_pago': 'pendiente',
-        'precio_base':
-            valueOrDefault<double>(_model.precioss?.firstOrNull?.precio, 0.0),
-        'precio_adicionales':
-            _model.preciosAdicionalesSolicitud.fold(0.0, (s, e) => s + e.total),
-        'servicio_nombre': _model.precioss?.firstOrNull?.nombre,
-        'tipo': 'externo',
-        if (SupaFlow.sprint4Habilitado) 'tipo_asignacion': _tipoAsignacion,
         'informacion_adicional': _model.notasTextController.text,
         if (tieneProfesional)
           'profesional_id': _model.proveedorSeleccionadoValue,
         'ciudad_id': _model.ciudadSeleccValue,
         'latitud': _model.coordenadas?.latitud,
         'longitud': _model.coordenadas?.longitud,
+      };
+
+  String _horaApi(TimeOfDay hora) =>
+      '${hora.hour.toString().padLeft(2, '0')}:${hora.minute.toString().padLeft(2, '0')}';
+
+  Map<String, dynamic> _finanzasPredeterminadas(ServiciosRow servicio) => {
+        'precio_base': servicio.precio,
+        'precio': servicio.precio,
+        'adelanto_proveedor': 0,
+        'aplica_wompi': false,
+        'aplica_ajuste_iva': false,
+      };
+
+  Future<void> _guardarLote({
+    required bool tieneProfesional,
+    required ServiciosRow? servicio,
+    required TimeOfDay? hora,
+  }) async {
+    final ahora = relojBogota(DateTime.now());
+    final finanzasComunes =
+        _loteConTarifasPorFecha ? null : _finanzasKey.currentState;
+    final ocurrencias = <Map<String, dynamic>>[];
+    for (final fecha in _fechas) {
+      final servicioFecha = _chat.servicios[fecha] ?? servicio;
+      final horaFecha = _chat.horas[fecha] ?? hora;
+      if (servicioFecha == null ||
+          servicioFecha.estado != 'activo' ||
+          horaFecha == null) {
+        _mostrarError('Completa el servicio y la hora.', fecha: fecha);
+        return;
+      }
+      if (_tipoAsignacion != 'sin_asignar' &&
+          !DateTime.utc(fecha.year, fecha.month, fecha.day, horaFecha.hour,
+                  horaFecha.minute)
+              .isAfter(ahora)) {
+        _mostrarError('La hora del servicio debe estar en el futuro.',
+            fecha: fecha);
+        return;
+      }
+      final claveFinanzas = (fecha, servicioFecha.id);
+      final finanzas = _finanzasPorFecha[claveFinanzas]?.currentState ??
+          (finanzasComunes?.widget.precioLista == servicioFecha.precio
+              ? finanzasComunes
+              : null);
+      if (finanzas != null && !finanzas.validar()) {
+        setState(() {
+          _tabSeleccionado = 1;
+          _fechaFinanzasSeleccionada = fecha;
+          _revisionPestanasFinanzas++;
+        });
+        if (identical(finanzas, finanzasComunes)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted)
+              _finanzasPorFecha[claveFinanzas]?.currentState?.validar();
+          });
+        }
+        return;
+      }
+      ocurrencias.add({
+        'clave': const Uuid().v4(),
+        'fecha': claveDiaAgenda(fecha),
+        'hora': _horaApi(horaFecha),
+        'servicio_id': servicioFecha.id,
+        'entradas':
+            finanzas?.entradas ?? _finanzasPredeterminadas(servicioFecha),
+        'items': finanzas?.itemsGuardado ?? [],
       });
+    }
+    setState(() {
+      _clavePendiente = const Uuid().v4();
+      _lotePendiente = {
+        'comunes': _datosComunes(tieneProfesional: tieneProfesional),
+        'tipo_asignacion': _tipoAsignacion,
+        'ocurrencias': ocurrencias,
+      };
+    });
+    await _resolverLote('crear_lote_admin');
+  }
+
+  Future<void> _guardarSolicitud(BuildContext context) async {
+    if (_bloquearDatos || _chat.procesando) return;
+    if (_chat.conflicto || _chat.fechasPendientes || _chat.revisar.isNotEmpty) {
+      setState(() => _tabSeleccionado = 0);
+      _mostrarError(
+          'Confirma o corrige los datos marcados antes de crear la solicitud.');
+      return;
+    }
+    if (_model.formKey.currentState == null ||
+        !_model.formKey.currentState!.validate() ||
+        (_model.servicioSeleccValue == null && !_serviciosChatCompletos)) {
+      return;
+    }
+    if (_model.usuarioSeleccionadoValue == null ||
+        _model.usuarioSeleccionadoValue!.isEmpty) {
+      _mostrarError('Selecciona un cliente.');
+      return;
+    }
+    if (_model.ciudadSeleccValue == null || _model.ciudadSeleccValue == '') {
+      _mostrarError('Selecciona la ciudad.');
+      return;
+    }
+    if (!(_fechaHoraKey.currentState
+            ?.validate(requireTime: !_horasChatCompletas) ??
+        false)) {
+      return;
+    }
+    if (_selectedServiceDate == null ||
+        DateUtils.dateOnly(_selectedServiceDate!).isBefore(DateUtils.dateOnly(
+            _permiteLote ? diaBogota(DateTime.now()) : getCurrentTimestamp))) {
+      _mostrarError('Selecciona una fecha de hoy en adelante.');
+      return;
+    }
+
+    final finanzas = _finanzasKey.currentState;
+    if (!_esLote && finanzas != null && !finanzas.validar()) {
+      setState(() => _tabSeleccionado = 1);
+      return;
+    }
+
+    try {
+      final tieneProfesional =
+          (!SupaFlow.sprint4Habilitado || _tipoAsignacion == 'directa') &&
+              _model.proveedorSeleccionadoValue != null &&
+              _model.proveedorSeleccionadoValue != '';
+      if (SupaFlow.sprint4Habilitado &&
+          _tipoAsignacion == 'directa' &&
+          !tieneProfesional) {
+        _mostrarError('Selecciona un profesional para la asignación directa.');
+        return;
+      }
+      final servicio = _model.precioss?.firstOrNull;
+      if (!_serviciosChatCompletos &&
+          (servicio == null || servicio.id != _model.servicioSeleccValue)) {
+        _mostrarError('Selecciona un servicio antes de guardar.');
+        return;
+      }
+      final horaSeleccionada = _selectedServiceTime;
+      final hora = horaSeleccionada == null
+          ? null
+          : TimeOfDay.fromDateTime(horaSeleccionada);
+      if (_esLote) {
+        await _guardarLote(
+            tieneProfesional: tieneProfesional, servicio: servicio, hora: hora);
+        return;
+      }
+      if (servicio == null || hora == null) return;
+      setState(() => _guardando = true);
+      if (tieneProfesional &&
+          !await profesionalPuedeRecibirSolicitudes(
+              _model.proveedorSeleccionadoValue)) {
+        if (context.mounted) {
+          _mostrarError(
+              'El profesional seleccionado ya no está disponible. Elige otro o cambia a asignación abierta.');
+        }
+        return;
+      }
+      await SolicitudesServicioTable().insert({
+        ..._datosComunes(tieneProfesional: tieneProfesional),
+        if (SupaFlow.finanzasV1Habilitadas)
+          '_finanzas': finanzas?.entradas ?? _finanzasPredeterminadas(servicio),
+        if (SupaFlow.finanzasV1Habilitadas)
+          '_items': finanzas?.itemsGuardado ?? [],
+        'fecha': claveDiaAgenda(_selectedServiceDate!),
+        'hora': _horaApi(hora),
+        'precio': servicio.precio,
+        'estado':
+            tieneProfesional && !usaEstadosSprint3 ? 'aceptadas' : 'entrantes',
+        'servicio_id': servicio.id,
+        'estado_pago': 'pendiente',
+        'precio_base': servicio.precio,
+        'precio_adicionales':
+            _model.preciosAdicionalesSolicitud.fold(0.0, (s, e) => s + e.total),
+        'servicio_nombre': servicio.nombre,
+        'tipo': 'externo',
+        if (SupaFlow.sprint4Habilitado) 'tipo_asignacion': _tipoAsignacion,
+      });
+      if (!context.mounted) return;
+      setState(() => _guardando = false);
       Navigator.pop(context);
       context.goNamed(SolicitudesWidget.routeName);
       safeSetState(() {});
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Error al crear la solicitud: $e',
-            style: TextStyle(color: FlutterFlowTheme.of(context).primaryText),
-          ),
-          duration: const Duration(milliseconds: 4000),
-          backgroundColor: FlutterFlowTheme.of(context).error,
-        ),
-      );
+      if (!context.mounted) return;
+      _mostrarError('Error al crear la solicitud: $e');
+    } finally {
+      if (mounted && _guardando) setState(() => _guardando = false);
     }
   }
 
@@ -1712,7 +2477,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
                                         Builder(builder: (context) {
                                           final users = formUsuariosRowList
                                               .sortedList(
-                                                  keyOf: (e) => e.nombres ?? '',
+                                                  keyOf: (e) => e.nombreVisible,
                                                   desc: false)
                                               .where((e) => e.rol == 'usuario')
                                               .toList();
@@ -1721,9 +2486,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
                                                 .map((u) => u.id!)
                                                 .toList(),
                                             labels: users
-                                                .map((u) =>
-                                                    '${u.nombres ?? ''} ${u.apellidos ?? ''}'
-                                                        .trim())
+                                                .map((u) => u.nombreVisible)
                                                 .toList(),
                                             selectedValue:
                                                 _model.usuarioSeleccionadoValue,
@@ -1744,7 +2507,7 @@ class _CrearSolicitudWidgetState extends State<CrearSolicitudWidget> {
                                                   .map((u) => u.id!)
                                                   .toList(),
                                               labels: users
-                                                  .map((u) => u.nombres ?? '')
+                                                  .map((u) => u.nombreVisible)
                                                   .toList(),
                                               selectedValue: _model
                                                   .usuarioSeleccionado2Value,

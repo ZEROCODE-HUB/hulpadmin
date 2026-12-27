@@ -541,7 +541,8 @@ class _AgendaDiaWidgetState extends State<AgendaDiaWidget>
   Widget _tarjeta(FlutterFlowTheme tema, ContadorAgenda tipo, String cantidad,
       double ancho) {
     final seleccionada = tipo == _contador;
-    final alerta = tipo == ContadorAgenda.sinProveedor ||
+    final alerta = tipo == ContadorAgenda.porConfirmar ||
+        tipo == ContadorAgenda.sinProveedor ||
         tipo == ContadorAgenda.sinIniciar;
     final color = seleccionada
         ? Colors.white
@@ -679,9 +680,7 @@ class _AgendaDiaWidgetState extends State<AgendaDiaWidget>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(children: [
-              if (item.whatsappConfirmado == true ||
-                  (item.solicitudOrigen == 'app' &&
-                      item.data['confirmacion_aplica'] == true))
+              if (item.confirmada || item.puedeConfirmarReserva)
                 _whatsApp(item),
               Expanded(
                   child: _enlace(
@@ -733,13 +732,13 @@ class _AgendaDiaWidgetState extends State<AgendaDiaWidget>
         valueListenable: widget.confirmaciones,
         builder: (context, actuales, _) {
           final id = item.solicitudId!;
-          final confirmada = item.whatsappConfirmado == true ||
+          final confirmada = item.confirmada ||
               actuales[id] == EstadoConfirmacionWhatsApp.confirmada;
           final guardando =
               actuales[id] == EstadoConfirmacionWhatsApp.guardando;
           return TooltipSinBloquearScroll(
             message: confirmada
-                ? 'Confirmada por WhatsApp'
+                ? (item.confirmada ? item.textoConfirmacion : 'Confirmada por WhatsApp')
                 : 'Confirmar por WhatsApp',
             child: InkWell(
               onTap: confirmada || guardando

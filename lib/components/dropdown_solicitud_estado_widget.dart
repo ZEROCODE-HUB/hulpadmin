@@ -16,6 +16,7 @@ class DropdownSolicitudEstadoWidget extends StatefulWidget {
   const DropdownSolicitudEstadoWidget({
     super.key,
     required this.estadoActual,
+    this.estadoVisible,
     required this.index,
     required this.solicitudId,
     required this.actionnavegacion,
@@ -23,6 +24,7 @@ class DropdownSolicitudEstadoWidget extends StatefulWidget {
   });
 
   final String? estadoActual;
+  final String? estadoVisible;
   final int? index;
   final String? solicitudId;
   final Future Function()? actionnavegacion;
@@ -87,6 +89,7 @@ class _DropdownSolicitudEstadoWidgetState
 
   @override
   Widget build(BuildContext context) {
+    final estadoVisible = widget.estadoVisible ?? widget.estadoActual;
     return Container(
       width: 160.0,
       decoration: BoxDecoration(
@@ -119,11 +122,11 @@ class _DropdownSolicitudEstadoWidgetState
                 Expanded(
                   child: Container(
                     decoration: BoxDecoration(
-                      color: solicitudStatusBackgroundColor(widget.estadoActual),
+                      color: solicitudStatusBackgroundColor(estadoVisible),
                       borderRadius: BorderRadius.circular(24.0),
                       shape: BoxShape.rectangle,
                       border: Border.all(
-                        color: solicitudStatusForegroundColor(widget.estadoActual),
+                        color: solicitudStatusForegroundColor(estadoVisible),
                       ),
                     ),
                     alignment: AlignmentDirectional(0.0, 0.0),
@@ -131,7 +134,7 @@ class _DropdownSolicitudEstadoWidgetState
                       padding:
                           EdgeInsetsDirectional.fromSTEB(8.0, 2.0, 8.0, 2.0),
                       child: Text(
-                        solicitudStatusLabel(widget.estadoActual),
+                        solicitudStatusLabel(estadoVisible),
                         maxLines: 2,
                         style: FlutterFlowTheme.of(context).bodyMedium.override(
                               font: GoogleFonts.inter(
@@ -140,7 +143,7 @@ class _DropdownSolicitudEstadoWidgetState
                                     .bodyMedium
                                     .fontStyle,
                               ),
-                              color: solicitudStatusForegroundColor(widget.estadoActual),
+                              color: solicitudStatusForegroundColor(estadoVisible),
                               fontSize: 16.0,
                               letterSpacing: 0.0,
                               fontWeight: FontWeight.w500,
@@ -161,8 +164,7 @@ class _DropdownSolicitudEstadoWidgetState
                   estadoSolicitudParaFiltro(widget.estadoActual);
               final listaOpciones = usaEstadosSprint3
                   ? [
-                      if (const {'entrantes', 'aceptadas', 'canceladas'}
-                          .contains(estadoActual))
+                      if (estadoActual == 'aceptadas')
                         'en camino',
                       if (const {
                         'entrantes',
@@ -172,7 +174,7 @@ class _DropdownSolicitudEstadoWidgetState
                       }.contains(estadoActual))
                         'en proceso',
                       'finalizadas',
-                      'canceladas',
+                      if (estadoActual != 'finalizadas') 'canceladas',
                       'reagendadas',
                     ]
                   : _model.opciones.toList();
@@ -240,7 +242,7 @@ class _DropdownSolicitudEstadoWidgetState
 
                             await SenNotificationUserHulpCall.call(
                               userIdSupabase: userId,
-                              title: 'Su solicitud esta ${listaOpcionesItem}',
+                              title: 'Estado de tu solicitud: ${solicitudStatusLabel(listaOpcionesItem)}',
                               message: 'Haga click aqui para entrar',
                             );
                           },

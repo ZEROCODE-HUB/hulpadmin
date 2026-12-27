@@ -20,17 +20,18 @@ class TicketFacturacion extends StatelessWidget {
     this.apilado = false,
     this.guardando = false,
     this.onFacturar,
+    this.onDesmarcar,
     this.estilo,
   });
 
   final String numero;
   final bool facturado, requiereFe, apilado, guardando;
-  final VoidCallback? onFacturar;
+  final VoidCallback? onFacturar, onDesmarcar;
   final TextStyle? estilo;
 
   @override
   Widget build(BuildContext context) {
-    final accion = facturado || guardando ? null : onFacturar;
+    final accion = guardando ? null : (facturado ? onDesmarcar : onFacturar);
     final texto = Text(numero,
         style: (estilo ?? const TextStyle()).copyWith(
           color: facturado ? _verdeFactura : estilo?.color,
@@ -49,10 +50,10 @@ class TicketFacturacion extends StatelessWidget {
       ],
     );
     final ticket = TooltipSinBloquearScroll(
-      message: facturado
-          ? 'Factura registrada'
-          : guardando
-              ? 'Registrando factura'
+      message: guardando
+          ? 'Actualizando facturación'
+          : facturado
+              ? (accion == null ? 'Factura registrada' : 'Desmarcar facturación')
               : accion != null
                   ? 'Marcar como facturada'
                   : 'Facturación pendiente',

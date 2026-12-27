@@ -1,4 +1,5 @@
 import '/backend/supabase/supabase.dart';
+import 'package:uuid/uuid.dart';
 
 const camposPerfilFe = <String, String>{
   'tipo_persona': 'Tipo de persona',
@@ -44,6 +45,19 @@ Future<Map<String, dynamic>> guardarPerfilFe(
     });
 
 Future<DateTime> registrarFactura(String solicitudId) async {
-  final resultado = await _facturacion('facturar', solicitudId);
+  final resultado = await _facturacion('facturar', solicitudId, {
+    'operacion_id': const Uuid().v4(),
+  });
   return DateTime.parse(resultado['facturado_en'] as String);
+}
+
+Future<void> desmarcarFactura(
+  String solicitudId, {
+  required String facturadoEn,
+  required String motivo,
+}) async {
+  await _facturacion('desmarcar_factura', solicitudId, {
+    'facturado_en': facturadoEn,
+    'motivo': motivo.trim(),
+  });
 }

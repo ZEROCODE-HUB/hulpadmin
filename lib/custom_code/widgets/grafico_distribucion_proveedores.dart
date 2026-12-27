@@ -75,8 +75,7 @@ class _GraficoDistribucionProveedoresState
       // Consultar proveedores con sus servicios y categorías
       final response = await SupaFlow.client.from('usuarios').select('''
             id,
-            nombres,
-            apellidos,
+            nombre_completo,
             rol,
             profesional_servicios!inner(
               id,
@@ -97,7 +96,7 @@ class _GraficoDistribucionProveedoresState
                 )
               )
             )
-          ''').eq('rol', 'proveedor').order('nombres', ascending: true);
+          ''').eq('rol', 'proveedor').order('nombre_completo', ascending: true);
 
       print('Proveedores con servicios encontrados: ${response.length}');
 
@@ -108,8 +107,7 @@ class _GraficoDistribucionProveedoresState
         try {
           String proveedorId = proveedor['id']?.toString() ?? '';
           String nombreProveedor =
-              '${proveedor['nombres'] ?? ''} ${proveedor['apellidos'] ?? ''}'
-                  .trim();
+              (proveedor['nombre_completo'] as String? ?? '');
 
           // Procesar cada servicio del proveedor
           var profesionalServicios = proveedor['profesional_servicios'];
@@ -326,8 +324,7 @@ class _GraficoDistribucionProveedoresState
                               Widget pieOnly() {
                                 return LayoutBuilder(
                                   builder: (context, c) {
-                                    final side =
-                                        min(c.maxWidth, c.maxHeight);
+                                    final side = min(c.maxWidth, c.maxHeight);
                                     if (side <= 0) {
                                       return const SizedBox.shrink();
                                     }
@@ -356,8 +353,7 @@ class _GraficoDistribucionProveedoresState
                                                           _pieTooltipOffset !=
                                                               null) {
                                                         setState(() {
-                                                          _pieTouchedIndex =
-                                                              -1;
+                                                          _pieTouchedIndex = -1;
                                                           _pieTooltipOffset =
                                                               null;
                                                         });
@@ -383,9 +379,8 @@ class _GraficoDistribucionProveedoresState
                                                         event.localPosition;
                                                     if (pos == null) return;
                                                     setState(() {
-                                                      _pieTouchedIndex =
-                                                          touched
-                                                              .touchedSectionIndex;
+                                                      _pieTouchedIndex = touched
+                                                          .touchedSectionIndex;
                                                       _pieTooltipOffset = pos;
                                                     });
                                                   },
@@ -478,8 +473,7 @@ class _GraficoDistribucionProveedoresState
             constraints:
                 const BoxConstraints(minWidth: 100, maxWidth: _pieTooltipW),
             child: Padding(
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -518,12 +512,10 @@ class _GraficoDistribucionProveedoresState
       children: nombresCategorias.asMap().entries.map((entry) {
         int index = entry.key;
         String nombreCategoria = entry.value;
-        Color color =
-            coloresDisponibles[index % coloresDisponibles.length];
+        Color color = coloresDisponibles[index % coloresDisponibles.length];
         int cantidad = conteoProveedores[nombreCategoria] ?? 0;
-        double porcentaje = totalProveedores > 0
-            ? (cantidad / totalProveedores) * 100
-            : 0;
+        double porcentaje =
+            totalProveedores > 0 ? (cantidad / totalProveedores) * 100 : 0;
 
         return Padding(
           padding: const EdgeInsets.only(bottom: 8),

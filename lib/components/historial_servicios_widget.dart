@@ -173,10 +173,8 @@ class _HistorialServiciosWidgetState extends State<HistorialServiciosWidget> {
   Widget _buildPerfilProveedor(BuildContext context) {
     final historial = _model.listaHistorial.firstOrNull;
     final nombre = _primerTexto([
-          widget.proveedor?.nombreCompleto,
+          widget.proveedor?.nombreVisible,
           historial?.proveedorNombreCompleto,
-          '${widget.proveedor?.nombres ?? historial?.proveedorNombres ?? ''} '
-              '${widget.proveedor?.apellidos ?? historial?.proveedorApellidos ?? ''}',
         ]) ??
         'Proveedor';
     final idUsuario = historial?.proveedorIdUsuario ??

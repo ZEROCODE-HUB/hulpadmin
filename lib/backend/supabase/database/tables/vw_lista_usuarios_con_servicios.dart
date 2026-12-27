@@ -1,3 +1,4 @@
+import '/flutter_flow/nombre_completo.dart';
 import '../database.dart';
 
 class VwListaUsuariosConServiciosTable
@@ -18,6 +19,13 @@ class VwListaUsuariosConServiciosRow extends SupabaseDataRow {
 
   String? get id => getField<String>('id');
   set id(String? value) => setField<String>('id', value);
+
+  String? get nombreCompleto => getField<String>('nombre_completo');
+  set nombreCompleto(String? value) =>
+      setField<String>('nombre_completo', value);
+
+  String get nombreVisible =>
+      nombreCompletoDePerfil(nombreCompleto, nombres, apellidos);
 
   String? get nombres => getField<String>('nombres');
   set nombres(String? value) => setField<String>('nombres', value);

@@ -64,11 +64,10 @@ Deno.test('crea identidad solo con celular sin confirmar y no inicia sesión del
   assert(f.authPayload?.phone === '+573001234567');
   assert(f.authPayload?.phone_confirm === false);
   assert(!('email' in f.authPayload!));
-  const final = f.llamadas.find(l => l.name === 'quick_add_finalizar')!;
+  const final = f.llamadas.find(l => l.name === 'quick_add_finalizar_nombre_completo_v1')!;
   assert(final.args.p_telefono === '573001234567');
   assert(final.args.p_operador === 'operador');
-  assert(final.args.p_nombre === 'Paola Andrea');
-  assert(final.args.p_apellido === 'Ochoa');
+  assert(final.args.p_nombre_completo === 'Paola Andrea Ochoa');
 });
 Deno.test('duplicado devuelve perfil existente sin crear ni modificar', async () => {
   const f = fixture({existente: true});
@@ -81,20 +80,20 @@ Deno.test('rechaza identidad previa que no es un alta pendiente recuperable', as
   const f = fixture({identidad: {id: 'ajena', recuperable: false}});
   assert((await f.handler(req())).status === 409);
   assert(f.creaciones === 0);
-  assert(!f.llamadas.some(l => l.name === 'quick_add_finalizar'));
+  assert(!f.llamadas.some(l => l.name === 'quick_add_finalizar_nombre_completo_v1'));
 });
 Deno.test('recupera alta pendiente incluso después de reabrir el modal', async () => {
   const f = fixture({identidad: {id: 'pendiente', request_id: requestId, recuperable: true}});
   const r = await f.handler(req({...payload(), request_id: '22222222-2222-4222-8222-222222222222'}));
   assert(r.status === 200);
   assert(f.creaciones === 0);
-  assert(f.llamadas.find(l => l.name === 'quick_add_finalizar')?.args.p_request === requestId);
+  assert(f.llamadas.find(l => l.name === 'quick_add_finalizar_nombre_completo_v1')?.args.p_request === requestId);
 });
 Deno.test('carrera creando la identidad recupera la misma y finaliza una vez', async () => {
   const f = fixture({carrera: true});
   assert((await f.handler(req())).status === 200);
   assert(f.creaciones === 1);
-  assert(f.llamadas.filter(l => l.name === 'quick_add_finalizar').length === 1);
+  assert(f.llamadas.filter(l => l.name === 'quick_add_finalizar_nombre_completo_v1').length === 1);
 });
 Deno.test('fallo de persistencia no reporta éxito ni borra una identidad posiblemente confirmada', async () => {
   const f = fixture({fallaFinalizar: true});
@@ -106,4 +105,12 @@ Deno.test('preflight CORS no requiere sesión', async () => {
   const f = fixture();
   const r = await f.handler(new Request('https://test.invalid', {method: 'OPTIONS'}));
   assert(r.status === 200 && r.headers.has('Access-Control-Allow-Origin'));
+});
+
+Deno.test('acepta un nombre completo sin apellido', async () => {
+  const f = fixture();
+  const r = await f.handler(req({ ...payload(), nombre_completo: '  Sol  ', nombre: undefined, apellido: undefined }));
+  assert(r.status === 200);
+  const final = f.llamadas.find(l => l.name === 'quick_add_finalizar_nombre_completo_v1');
+  assert(final?.args.p_nombre_completo === 'Sol');
 });

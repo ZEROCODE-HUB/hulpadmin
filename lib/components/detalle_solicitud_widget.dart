@@ -83,7 +83,7 @@ class _DetalleSolicitudWidgetState extends State<DetalleSolicitudWidget> {
         ticket: solicitud?.ticket,
         facturado: solicitud?.facturadoEn != null,
         requiereFe: solicitud?.requiereFe == true,
-        estado: solicitud?.estadoSolicitud,
+        estado: solicitud?.estadoOperativo,
         estadoInteractivo: false,
         pagoRecibido:
             solicitud == null ? null : isPaymentReceived(solicitud.estadoPago),

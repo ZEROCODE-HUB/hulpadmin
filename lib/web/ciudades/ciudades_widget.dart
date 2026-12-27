@@ -720,7 +720,15 @@ class _CiudadesWidgetState extends State<CiudadesWidget> {
                                     label: const Text('Agregar ciudad'),
                                     style: FilledButton.styleFrom(
                                       backgroundColor: tema.primary,
-                                      minimumSize: const Size(200, 48),
+                                      fixedSize: const Size(200, 40),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 16,
+                                        vertical: 0,
+                                      ),
+                                      textStyle: GoogleFonts.interTight(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w600,
+                                      ),
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(8),
                                       ),

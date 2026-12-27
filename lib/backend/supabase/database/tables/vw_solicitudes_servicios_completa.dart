@@ -70,6 +70,13 @@ class VwSolicitudesServiciosCompletaRow extends SupabaseDataRow {
 
   bool? get pagoQrRegistrado => getField<bool>('pago_qr_registrado');
 
+  String? get transaccionProveedorPago =>
+      getField<String>('transaccion_proveedor_pago');
+  String? get transaccionMetodoPago =>
+      getField<String>('transaccion_metodo_pago');
+  String? get estadoTransaccionPasarela =>
+      getField<String>('estado_transaccion_pasarela');
+
   DateTime? get solicitudCreadaEn => getField<DateTime>('solicitud_creada_en');
   set solicitudCreadaEn(DateTime? value) =>
       setField<DateTime>('solicitud_creada_en', value);
@@ -98,10 +105,35 @@ class VwSolicitudesServiciosCompletaRow extends SupabaseDataRow {
   String? get clienteCorreo => getField<String>('cliente_correo');
   set clienteCorreo(String? value) => setField<String>('cliente_correo', value);
 
+  String? get estadoOperativo =>
+      getField<String>('estado_operativo') ?? estadoSolicitud;
+  String? get origenConfirmacion => getField<String>('confirmacion_origen');
+  bool get confirmada =>
+      data['confirmacion_en'] != null || whatsappConfirmado == true;
+  bool get puedeConfirmarReserva => data.containsKey('estado_operativo')
+      ? solicitudOrigen == 'app' &&
+          const {'entrantes', 'aceptadas', 'iniciadas', 'en camino', 'en proceso'}
+              .contains(estadoSolicitud)
+      : whatsappConfirmado == false;
+  bool get porConfirmar => !confirmada &&
+      (estadoSolicitud == 'entrantes' || puedeConfirmarReserva);
+  bool get confirmadaPorWhatsApp =>
+      getField<bool>('confirmacion_whatsapp_registrada') ??
+      (whatsappConfirmado == true);
+  String get textoConfirmacion => switch (origenConfirmacion) {
+        'admin' when confirmadaPorWhatsApp =>
+          'Confirmada por WhatsApp desde Admin',
+        'admin' => 'Confirmada por alta desde Admin',
+        'cancelacion_proveedor' => 'Confirmada tras la cancelación del proveedor',
+        _ => confirmadaPorWhatsApp ? 'Confirmada por WhatsApp' : 'Confirmada',
+      };
+
   bool? get whatsappConfirmado => getField<bool>('whatsapp_confirmado');
   String? get solicitudOrigen => getField<String>('solicitud_origen');
   String? get solicitudFormaPago => getField<String>('solicitud_forma_pago');
   DateTime? get facturadoEn => getField<DateTime>('facturado_en');
+  // Conserva la precisión de Postgres al identificar la marca en el panel web.
+  String? get marcaFactura => getField<String>('facturado_en');
 
   String? get clienteDireccion => getField<String>('cliente_direccion');
   set clienteDireccion(String? value) =>

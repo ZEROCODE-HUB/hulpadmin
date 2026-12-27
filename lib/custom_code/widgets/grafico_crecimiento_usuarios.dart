@@ -141,7 +141,7 @@ class _GraficoCrecimientoUsuariosState
         // NUEVA ESTRATEGIA: Usar cast a date para comparación exacta
         final response = await SupaFlow.client
             .from('usuarios')
-            .select('id, fecha_registro, rol, nombres, apellidos')
+            .select('id, fecha_registro, rol, nombre_completo')
             .eq('rol', widget.rol)
             .gte('fecha_registro', '${fechaBuscada}T00:00:00')
             .lt('fecha_registro', '${fechaBuscada}T23:59:59');
@@ -158,7 +158,7 @@ class _GraficoCrecimientoUsuariosState
                 ? fechaRegistro.split('T')[0]
                 : fechaRegistro.split(' ')[0];
             print(
-                '    - ${user['nombres']} ${user['apellidos']} (${user['rol']}) - $fechaRegistro');
+                '    - ${user['nombre_completo']} (${user['rol']}) - $fechaRegistro');
             print(
                 '      -> Fecha extraída: $fechaExtracta (¿coincide con $fechaBuscada?)');
           }
@@ -170,7 +170,7 @@ class _GraficoCrecimientoUsuariosState
               '  --- DEBUG: Consultando TODOS los usuarios con rol ${widget.rol} ---');
           final allUsers = await SupaFlow.client
               .from('usuarios')
-              .select('id, fecha_registro, nombres, apellidos')
+              .select('id, fecha_registro, nombre_completo')
               .eq('rol', widget.rol);
 
           if (allUsers != null && allUsers.isNotEmpty) {
@@ -181,7 +181,7 @@ class _GraficoCrecimientoUsuariosState
                   ? fechaRegistro.split('T')[0]
                   : fechaRegistro.split(' ')[0];
               print(
-                  '    - ${user['nombres']} ${user['apellidos']} - $fechaRegistro (fecha: $fechaExtracta)');
+                  '    - ${user['nombre_completo']} - $fechaRegistro (fecha: $fechaExtracta)');
             }
           }
           print('  --- FIN DEBUG ---');
@@ -202,7 +202,7 @@ class _GraficoCrecimientoUsuariosState
 
         final response = await SupaFlow.client
             .from('usuarios')
-            .select('id, fecha_registro, rol, nombres, apellidos')
+            .select('id, fecha_registro, rol, nombre_completo')
             .eq('rol', widget.rol)
             .gte('fecha_registro', startDate.toIso8601String())
             .lte('fecha_registro', endDate.toIso8601String());
@@ -213,7 +213,7 @@ class _GraficoCrecimientoUsuariosState
           print('  Detalles de usuarios encontrados:');
           for (var user in response) {
             print(
-                '    - ${user['nombres']} ${user['apellidos']} (${user['rol']}) - ${user['fecha_registro']}');
+                '    - ${user['nombre_completo']} (${user['rol']}) - ${user['fecha_registro']}');
           }
         } else {
           print('  No se encontraron usuarios en este mes');

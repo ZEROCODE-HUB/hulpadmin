@@ -63,11 +63,19 @@ const _operaciones = {
     TipoActividadSolicitud.asignacion,
     'Asignación actualizada'
   ),
+  'programar_oferta': (
+    TipoActividadSolicitud.asignacion,
+    'Publicación programada'
+  ),
   'rechazar_oferta': (TipoActividadSolicitud.asignacion, 'Oferta rechazada'),
   'vencer_oferta': (TipoActividadSolicitud.asignacion, 'Venció sin aceptación'),
   'reabrir_medianoche': (
     TipoActividadSolicitud.asignacion,
     'Oferta abierta a medianoche'
+  ),
+  'reabrir_corte_directa': (
+    TipoActividadSolicitud.asignacion,
+    'Oferta abierta por falta de respuesta al corte de las 6:00 p. m.'
   ),
   'cancelar_proveedor': (
     TipoActividadSolicitud.asignacion,
@@ -95,6 +103,7 @@ const _operaciones = {
     'Cambio retirado'
   ),
   'facturar': (TipoActividadSolicitud.financiera, 'Factura registrada'),
+  'desmarcar_factura': (TipoActividadSolicitud.financiera, 'Factura desmarcada'),
   'confirmar_whatsapp': (
     TipoActividadSolicitud.confirmacionWhatsApp,
     'Confirmada por WhatsApp',
@@ -285,14 +294,24 @@ List<ActividadSolicitud> leerActividadesSolicitud(Map historial) {
 
     actividades.add(ActividadSolicitud(
       tipo: operacion.$1,
-      titulo: operacion.$2,
+      titulo: switch (evento['accion']) {
+        'reemplazar_proveedor'
+            when detalles?.containsKey('proveedor_nuevo') == true &&
+                detalles?['proveedor_nuevo'] == null =>
+          'Asignación retirada por el equipo',
+        'activar_admin' when detalles?['desplazamiento'] == true =>
+          'Solicitud marcada como En camino',
+        _ => operacion.$2,
+      },
       fecha: DateTime.parse(evento['fecha'] as String),
       autor:
           evento['accion'] == 'cancelar_proveedor' && evento['detalles'] is Map
               ? _texto((evento['detalles'] as Map)['nombre']) ??
                   _autor(evento['autor'] as Map?)
               : _autor(evento['autor'] as Map?),
-      motivo: operacion.$1 == TipoActividadSolicitud.marcador || correccion
+      motivo: operacion.$1 == TipoActividadSolicitud.marcador ||
+              correccion ||
+              evento['accion'] == 'desmarcar_factura'
           ? _texto(detalles?['motivo'])
           : null,
       cambios: [

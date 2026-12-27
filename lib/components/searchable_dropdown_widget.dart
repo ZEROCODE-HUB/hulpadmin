@@ -14,6 +14,7 @@ class SearchableDropdown extends StatelessWidget {
     this.selectedValue,
     required this.onChanged,
     required this.hint,
+    this.displayLabel,
     this.searchHint = 'Buscar...',
     this.searchTexts,
     this.details,
@@ -26,6 +27,7 @@ class SearchableDropdown extends StatelessWidget {
   final String? selectedValue;
   final ValueChanged<String?>? onChanged;
   final String hint;
+  final String? displayLabel;
   final String searchHint;
   final List<String>? searchTexts;
   final List<String>? details;
@@ -39,7 +41,7 @@ class SearchableDropdown extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = FlutterFlowTheme.of(context);
-    final label = _selectedLabel;
+    final label = displayLabel ?? _selectedLabel;
     final enabled = onChanged != null;
     return InkWell(
       onTap: enabled ? () => _openDialog(context) : null,
