@@ -82,8 +82,6 @@ extension _CrearSolicitudMensajes on _CrearSolicitudWidgetState {
     final manana =
         fechaUnica == DateTime(fechaHoy.year, fechaHoy.month, fechaHoy.day + 1);
     final directa = _tipoAsignacion == 'directa';
-    final reglasPublicacionTest =
-        FFDevEnvironmentValues.currentEnvironment == 'Test';
     final proveedorId = directa ? _model.proveedorSeleccionadoValue : null;
     final servicioConsulta = servicioComun ?? servicioUnico;
 
@@ -161,9 +159,7 @@ extension _CrearSolicitudMensajes on _CrearSolicitudWidgetState {
                   ? 'El profesional seleccionado recibe la solicitud en Talento con Aceptar / Rechazar. Su respuesta queda en el Historial.'
                   : 'A $nombre le llega la solicitud en la app con Aceptar / Rechazar y su respuesta queda en el Historial.'
               : _tipoAsignacion == 'abierta'
-                  ? reglasPublicacionTest
-                      ? 'Asignación abierta: cada fecha se publica en Talento tres días antes, a las 12:00 a. m. Si faltan tres días o menos, se publica al crearla.'
-                      : 'Asignación abierta: la solicitud se publica en Talento para los proveedores elegibles.'
+                  ? 'Asignación abierta: cada fecha se publica en Talento tres días antes, a las 12:00 a. m. Si faltan tres días o menos, se publica al crearla.'
                   : 'La solicitud queda sin publicar.';
           final mensaje = [
             'Buenas noches, ${dato(nombre, 'profesional')} 😊',
@@ -194,9 +190,7 @@ extension _CrearSolicitudMensajes on _CrearSolicitudWidgetState {
             Text(
               !directa
                   ? asignacion
-                  : reglasPublicacionTest
-                      ? '$asignacion Si la oferta sigue vigente sin respuesta a las 6:00 p. m. del día anterior, se abre a los proveedores elegibles. Las directas creadas después de ese corte conservan su destinatario hasta la hora del servicio.'
-                      : '$asignacion Si la oferta se creó antes del día del servicio y sigue vigente sin respuesta a medianoche, se abre a los proveedores elegibles.',
+                  : '$asignacion Si la oferta sigue vigente sin respuesta a las 6:00 p. m. del día anterior, se abre a los proveedores elegibles. Las directas creadas después de ese corte conservan su destinatario hasta la hora del servicio.',
               style: FlutterFlowTheme.of(context).bodySmall,
             ),
             if (directa && proveedorId != null) ...[
