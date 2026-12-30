@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '/backend/agenda_solicitudes.dart';
 import '/backend/supabase/supabase.dart';
-import '/environment_values.dart';
 import '/flutter_flow/flutter_flow_theme.dart';
 
 typedef HorarioAsignacion = ({
@@ -46,10 +45,7 @@ class _AvisoCruceAsignacionState extends State<AvisoCruceAsignacion> {
 
   void _consultar() {
     final profesional = widget.profesionalId;
-    if (FFDevEnvironmentValues.currentEnvironment != 'Test' ||
-        profesional == null ||
-        profesional.isEmpty ||
-        widget.horarios.isEmpty) {
+    if (profesional == null || profesional.isEmpty || widget.horarios.isEmpty) {
       _clave = null;
       _consulta = null;
       return;

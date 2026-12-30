@@ -111,7 +111,6 @@ class _CrearSolicitudWidgetState extends State<_FormularioCrearSolicitud> {
   Map<String, dynamic>? _lotePendiente;
   late final SolicitudesLotes _lotes;
   final _chat = _BorradorSolicitudChat();
-  bool get _permiteLote => FFDevEnvironmentValues.currentEnvironment == 'Test';
   bool get _esLote => _fechas.length > 1;
   bool get _serviciosChatCompletos =>
       _esLote && _fechas.every(_chat.servicios.containsKey);
@@ -778,11 +777,9 @@ class _CrearSolicitudWidgetState extends State<_FormularioCrearSolicitud> {
     super.initState();
     _model = createModel(context, () => CrearSolicitudModel());
     unawaited(initializeDateFormatting('es_CO'));
-    if (_permiteLote) {
-      _lotes = SolicitudesLotes();
-      _cargandoEnvio = true;
-      unawaited(_cargarEnvioPendiente());
-    }
+    _lotes = SolicitudesLotes();
+    _cargandoEnvio = true;
+    unawaited(_cargarEnvioPendiente());
 
     _model.descripcionTextController ??= TextEditingController();
     _model.descripcionFocusNode ??= FocusNode();
@@ -851,10 +848,8 @@ class _CrearSolicitudWidgetState extends State<_FormularioCrearSolicitud> {
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
-                                    if (_permiteLote) ...[
-                                      _buildTextoChat(context),
-                                      const SizedBox(height: 16),
-                                    ],
+                                    _buildTextoChat(context),
+                                    const SizedBox(height: 16),
                                     if (_esLote) ...[
                                       _buildTablaFechas(context),
                                       const SizedBox(height: 16),
@@ -1084,7 +1079,7 @@ class _CrearSolicitudWidgetState extends State<_FormularioCrearSolicitud> {
             onPressed: _bloquearDatos ||
                     _chat.procesando ||
                     _cargandoEnvio ||
-                    (_permiteLote && _fechas.isEmpty)
+                    _fechas.isEmpty
                 ? null
                 : () => _guardarSolicitud(context),
             text: _guardando
@@ -1630,39 +1625,30 @@ class _CrearSolicitudWidgetState extends State<_FormularioCrearSolicitud> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _buildFieldLabel(context,
-            _permiteLote ? 'Fechas * · puedes elegir varias' : 'Fecha *'),
+        _buildFieldLabel(context, 'Fechas * · puedes elegir varias'),
         const SizedBox(height: 8.0),
         FechaHoraSolicitudWidget(
           key: _fechaHoraKey,
-          firstDate:
-              _permiteLote ? diaBogota(DateTime.now()) : getCurrentTimestamp,
-          calendarioCompacto: _permiteLote,
+          firstDate: diaBogota(DateTime.now()),
+          calendarioCompacto: true,
           selectedDates: _fechasBase,
           generatedDates: _fechas.toSet().difference(_fechasBase),
           maxDates: maxFechasLote,
-          onDatesChanged: _permiteLote
-              ? (fechas) {
-                  _chat.fechasPendientes = false;
-                  _chat.pendientes.remove('fecha');
-                  _chat.revisar.remove('fecha');
-                  _chat.servicios
-                      .removeWhere((fecha, _) => !fechas.contains(fecha));
-                  _chat.horas
-                      .removeWhere((fecha, _) => !fechas.contains(fecha));
-                  _chat.duraciones
-                      .removeWhere((fecha, _) => !fechas.contains(fecha));
-                  _actualizarFechas(fechas,
-                      repetirCadaSemana: _repetirCadaSemana);
-                }
-              : null,
-          onRepeatWeekly: _permiteLote
-              ? () => _actualizarFechas(_fechasBase, repetirCadaSemana: true)
-              : null,
+          onDatesChanged: (fechas) {
+            _chat.fechasPendientes = false;
+            _chat.pendientes.remove('fecha');
+            _chat.revisar.remove('fecha');
+            _chat.servicios.removeWhere((fecha, _) => !fechas.contains(fecha));
+            _chat.horas.removeWhere((fecha, _) => !fechas.contains(fecha));
+            _chat.duraciones.removeWhere((fecha, _) => !fechas.contains(fecha));
+            _actualizarFechas(fechas, repetirCadaSemana: _repetirCadaSemana);
+          },
+          onRepeatWeekly: () =>
+              _actualizarFechas(_fechasBase, repetirCadaSemana: true),
           onClearRepeat: _repetirCadaSemana
               ? () => _actualizarFechas(_fechasBase, repetirCadaSemana: false)
               : null,
-          lastDate: _permiteLote ? DateTime(2050, 1, 31) : null,
+          lastDate: DateTime(2050, 1, 31),
           initialTime: _horaSugeridaPorHistorial,
           showInstructions: false,
           timeLabel: _esLote ? 'Hora * (todas las fechas)' : 'Hora *',
@@ -2260,8 +2246,8 @@ class _CrearSolicitudWidgetState extends State<_FormularioCrearSolicitud> {
       return;
     }
     if (_selectedServiceDate == null ||
-        DateUtils.dateOnly(_selectedServiceDate!).isBefore(DateUtils.dateOnly(
-            _permiteLote ? diaBogota(DateTime.now()) : getCurrentTimestamp))) {
+        DateUtils.dateOnly(_selectedServiceDate!)
+            .isBefore(DateUtils.dateOnly(diaBogota(DateTime.now())))) {
       _mostrarError('Selecciona una fecha de hoy en adelante.');
       return;
     }

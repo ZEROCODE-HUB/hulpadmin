@@ -6,7 +6,6 @@ import 'solicitud_finanzas_form.dart';
 import 'solicitud_historial_widget.dart';
 import 'aviso_proveedor_anterior_dialog.dart';
 import 'aviso_cruce_asignacion.dart';
-import '/environment_values.dart';
 import '/components/hulp_modal_actions.dart';
 import '/components/hulp_numeric_input.dart';
 import '/web/solicitudes/menu_estado_solicitud.dart';
@@ -578,7 +577,7 @@ class _EdicionSolicitudWidgetState extends State<EdicionSolicitudWidget> {
       'en camino',
       'en proceso'
     }.contains(solicitud.estadoSolicitud);
-    final puedeQuitar = FFDevEnvironmentValues.currentEnvironment == 'Test' &&
+    final puedeQuitar =
         const {'aceptadas', 'iniciadas'}.contains(solicitud.estadoSolicitud);
     final fecha = _model.datePicked1 ?? solicitud.fecha;
     final hora = _model.datePicked2 ?? solicitud.hora?.time;
