@@ -31,6 +31,7 @@ import 'package:provider/provider.dart';
 import 'package:supabase_flutter/supabase_flutter.dart'
     show PostgresChangeEvent, RealtimeChannel, RealtimeSubscribeStatus;
 import 'usuarios_model.dart';
+import 'usuarios_query.dart';
 export 'usuarios_model.dart';
 
 class UsuariosWidget extends StatefulWidget {
@@ -52,6 +53,11 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
 
   RealtimeChannel? _usuariosRealtimeChannel;
   Timer? _usuariosRefreshTimer;
+  Timer? _busquedaTimer;
+  int _indicePagina = 0;
+  int _filasPorPagina = 10;
+  Future<Set<String>>? _tiposDocumento;
+  Future<({PaginaUsuarios pagina, Map<String, String> tipos})>? _consulta;
 
   Widget _avatarUsuarioFallback() => Container(
         width: 52.0,
@@ -120,7 +126,7 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
     _usuariosRefreshTimer?.cancel();
     _usuariosRefreshTimer = Timer(const Duration(milliseconds: 350), () {
       if (!mounted) return;
-      safeSetState(() => _model.requestCompleter = null);
+      _actualizarUsuarios();
     });
   }
 
@@ -141,7 +147,7 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
       final cambiado = await showMapSafeDialog<bool>(context: context, barrierDismissible: false,
         builder: (_) => EditarClienteModal(perfil: perfil));
       if (mounted && cambiado == true) {
-        safeSetState(() => _model.requestCompleter = null);
+        _actualizarUsuarios();
       }
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('No se pudo cargar el perfil.')));
@@ -152,90 +158,63 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
 
   final scaffoldKey = GlobalKey<ScaffoldState>();
 
-  static DateTime _epochFallback(DateTime? d) =>
-      d ?? DateTime.fromMillisecondsSinceEpoch(0);
-
-  /// Filtra por ventana de registro según el dropdown (Recientes = sin recorte).
-  List<VwListaUsuariosConServiciosRow> _applyFechaRegistroFilter(
-    List<VwListaUsuariosConServiciosRow> base,
-  ) {
-    final sel = _model.dropDownValue?.trim();
-    if (sel == null || sel.isEmpty || sel == 'Recientes') {
-      return base;
-    }
-
-    final now = DateTime.now();
-    late final DateTime desde;
-    if (sel == 'Ultimos 7 dias') {
-      desde = now.subtract(const Duration(days: 7));
-    } else if (sel == 'Ultimos 30 dias') {
-      desde = now.subtract(const Duration(days: 30));
-    } else {
-      return base;
-    }
-
-    return base.where((e) {
-      final d = e.fechaRegistro;
-      if (d == null) return false;
-      return !d.isBefore(desde);
-    }).toList();
+  void _actualizarUsuarios() {
+    safeSetState(() {
+      _tiposDocumento = null;
+      _consulta = null;
+    });
   }
 
-  List<VwListaUsuariosConServiciosRow> _usuariosParaTabla({
-    required List<VwListaUsuariosConServiciosRow> filtroBusqueda,
-    required List<VwListaUsuariosConServiciosRow> todos,
-  }) {
-    final hayTexto = _model.textController.text.trim().isNotEmpty;
-    final base = hayTexto
-        ? filtroBusqueda
-        : todos
-            .sortedList(
-              keyOf: (e) => _epochFallback(e.fechaRegistro),
-              desc: true,
-            )
-            .toList();
-    final porFecha = _applyFechaRegistroFilter(base);
-    final origen = _model.origenFiltroValue ?? _todosOrigen;
-    final tipoDocumento =
-        _model.tipoDocumentoFiltroValue ?? _todosTiposDocumento;
-
-    return porFecha.where((usuario) {
-      if (origen == _origenExterno && usuario.usuarioExterno != true) {
-        return false;
-      }
-      if (origen == _origenAplicativo && usuario.usuarioExterno == true) {
-        return false;
-      }
-
-      final documento = usuario.tipoDocumento?.trim();
-      final documentoNormalizado =
-          documento == null ? null : _normalizarTipoDocumento(documento);
-      final sinDocumento = documentoNormalizado == null ||
-          documentoNormalizado.isEmpty ||
-          documentoNormalizado == 'sin documento';
-      if (tipoDocumento == _sinTipoDocumento) return sinDocumento;
-      if (tipoDocumento != _todosTiposDocumento &&
-          (sinDocumento || documentoNormalizado != tipoDocumento)) {
-        return false;
-      }
-      return true;
-    }).toList();
+  void _cambiarFiltros(VoidCallback cambiar) {
+    _busquedaTimer?.cancel();
+    safeSetState(() {
+      cambiar();
+      _indicePagina = 0;
+      _consulta = null;
+    });
   }
 
-  String _normalizarTipoDocumento(String tipoDocumento) => (normalizarTipoDocumento(tipoDocumento) ?? '')
-      .trim()
-      .toLowerCase()
-      .replaceAll(RegExp(r'\s+'), ' ')
-      .replaceAll('á', 'a')
-      .replaceAll('é', 'e')
-      .replaceAll('í', 'i')
-      .replaceAll('ó', 'o')
-      .replaceAll('ú', 'u')
-      .replaceAll('ü', 'u')
-      .replaceAll('ñ', 'n');
+  Future<({PaginaUsuarios pagina, Map<String, String> tipos})>
+      _cargarUsuarios() async {
+    final indice = _indicePagina;
+    final tamano = _filasPorPagina;
+    final nombre = _model.textController.text;
+    final dias = switch (_model.dropDownValue) {
+      'Ultimos 7 dias' => 7,
+      'Ultimos 30 dias' => 30,
+      _ => null,
+    };
+    final desde =
+        dias == null ? null : DateTime.now().subtract(Duration(days: dias));
+    final origen = switch (_model.origenFiltroValue) {
+      _origenExterno => OrigenUsuario.externo,
+      _origenAplicativo => OrigenUsuario.aplicativo,
+      _ => OrigenUsuario.todos,
+    };
+    final documento = switch (_model.tipoDocumentoFiltroValue) {
+      _sinTipoDocumento => '',
+      _todosTiposDocumento => null,
+      final valor => valor,
+    };
+    final tipos = await (_tiposDocumento ??= cargarTiposDocumentoUsuarios());
+    final pagina = await cargarPaginaUsuarios(
+      indice: indice,
+      tamano: tamano,
+      nombre: nombre,
+      desde: desde,
+      origen: origen,
+      tipoDocumento: documento,
+      tiposDisponibles: tipos,
+    );
+    final opciones = _tiposDocumentoDisponibles(tipos);
+    if (documento != null && documento.isNotEmpty) {
+      opciones.putIfAbsent(documento, () => _etiquetaTipoDocumento(documento));
+    }
+    return (pagina: pagina, tipos: opciones);
+  }
 
   String _etiquetaTipoDocumento(String tipoDocumento) {
-    switch (_normalizarTipoDocumento(tipoDocumento)) {
+    switch (claveDocumentoUsuario(tipoDocumento)) {
       case 'cedula de ciudadania':
         return 'Cédula de ciudadanía';
       case 'cedula de extranjeria':
@@ -248,14 +227,13 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
   }
 
   Map<String, String> _tiposDocumentoDisponibles(
-    List<VwListaUsuariosConServiciosRow> usuarios,
+    Set<String> documentos,
   ) {
     final tipos = <String, String>{};
-    for (final usuario in usuarios) {
-      final tipo = usuario.tipoDocumento?.trim();
-      if (tipo == null || tipo.isEmpty) continue;
+    for (final documento in documentos) {
+      final tipo = documento.trim();
 
-      final clave = _normalizarTipoDocumento(tipo);
+      final clave = claveDocumentoUsuario(tipo);
       if (clave.isEmpty || clave == 'sin documento') continue;
       tipos.putIfAbsent(clave, () => _etiquetaTipoDocumento(tipo));
     }
@@ -265,10 +243,57 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
     return Map.fromEntries(entradas);
   }
 
-  void _resetearPaginacionUsuarios() {
-    final paginador =
-        _model.paginatedDataTableController.paginatorController;
-    if (paginador.isAttached) paginador.goToFirstPage();
+  Widget _buildPaginador(PaginaUsuarios pagina, {required bool cargando}) {
+    final inicio = pagina.indice * pagina.tamano;
+    final primero = pagina.filas.isEmpty ? 0 : inicio + 1;
+    final ultimo = inicio + pagina.filas.length;
+
+    void cambiarPagina(int indice) {
+      safeSetState(() {
+        _indicePagina = indice;
+        _consulta = null;
+      });
+    }
+
+    return Align(
+      alignment: AlignmentDirectional.centerEnd,
+      child: Wrap(
+        alignment: WrapAlignment.end,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 8.0,
+        children: [
+          const Text('Filas por página'),
+          DropdownButton<int>(
+            value: pagina.tamano,
+            items: [
+              for (final cantidad in const [5, 10, 25, 50, 100])
+                DropdownMenuItem(value: cantidad, child: Text('$cantidad')),
+            ],
+            onChanged: cargando
+                ? null
+                : (cantidad) {
+                    if (cantidad == null || cantidad == _filasPorPagina) return;
+                    _cambiarFiltros(() => _filasPorPagina = cantidad);
+                  },
+          ),
+          Text('$primero–$ultimo de ${pagina.total}'),
+          IconButton(
+            tooltip: 'Página anterior',
+            onPressed: cargando || pagina.indice == 0
+                ? null
+                : () => cambiarPagina(pagina.indice - 1),
+            icon: const Icon(Icons.chevron_left),
+          ),
+          IconButton(
+            tooltip: 'Página siguiente',
+            onPressed: cargando || ultimo >= pagina.total
+                ? null
+                : () => cambiarPagina(pagina.indice + 1),
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+      ),
+    );
   }
 
   Widget _buildUsersDropdown({
@@ -349,8 +374,7 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
               'Últimos 30 días',
             ],
             onChanged: (value) {
-              safeSetState(() => _model.dropDownValue = value);
-              _resetearPaginacionUsuarios();
+              _cambiarFiltros(() => _model.dropDownValue = value);
             },
             hintText: 'Filtrar fecha',
           ),
@@ -368,10 +392,9 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
               _origenAplicativo,
             ],
             onChanged: (value) {
-              safeSetState(
+              _cambiarFiltros(
                 () => _model.origenFiltroValue = value ?? _todosOrigen,
               );
-              _resetearPaginacionUsuarios();
             },
             hintText: 'Origen: Todos',
           ),
@@ -389,11 +412,10 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
               ...tiposDocumento.values,
             ],
             onChanged: (value) {
-              safeSetState(
+              _cambiarFiltros(
                 () => _model.tipoDocumentoFiltroValue =
                     value ?? _todosTiposDocumento,
               );
-              _resetearPaginacionUsuarios();
             },
             hintText: 'Tipo documento: Todos',
             width: 280.0,
@@ -435,18 +457,13 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
 
     _model.textController ??= TextEditingController();
     _model.textFieldFocusNode ??= FocusNode();
-    _model.textFieldFocusNode!.addListener(
-      () async {
-        safeSetState(() => _model.requestCompleter = null);
-        await _model.waitForRequestCompleted();
-      },
-    );
     WidgetsBinding.instance.addPostFrameCallback((_) => safeSetState(() {}));
   }
 
   @override
   void dispose() {
     _usuariosRefreshTimer?.cancel();
+    _busquedaTimer?.cancel();
     final channel = _usuariosRealtimeChannel;
     if (channel != null) {
       unawaited(
@@ -656,9 +673,13 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                   child: TextFormField(
                                   controller: _model.textController,
                                   focusNode: _model.textFieldFocusNode,
-                                  onChanged: (_) => safeSetState(
-                                    () => _model.requestCompleter = null,
-                                  ),
+                                  onChanged: (_) {
+                                    _busquedaTimer?.cancel();
+                                    _busquedaTimer = Timer(
+                                      const Duration(milliseconds: 300),
+                                      () => _cambiarFiltros(() {}),
+                                    );
+                                  },
                                   autofocus: false,
                                   obscureText: false,
                                   decoration: decorarInputHulp(context, InputDecoration(
@@ -791,75 +812,42 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                         ),
                       ),
                       Flexible(
-                        child:
-                            FutureBuilder<List<VwListaUsuariosConServiciosRow>>(
-                          future: (_model.requestCompleter ??= Completer<
-                                  List<VwListaUsuariosConServiciosRow>>()
-                                ..complete(VwListaUsuariosConServiciosTable()
-                                    .queryRows(
-                                  queryFn: (q) => q
-                                      .eqOrNull(
-                                        'rol',
-                                        'usuario',
-                                      )
-                                      .ilike(
-                                        'nombre_completo',
-                                        '%${_model.textController.text}%',
-                                      ),
-                                )))
-                              .future,
+                        child: FutureBuilder<
+                            ({
+                              PaginaUsuarios pagina,
+                              Map<String, String> tipos
+                            })>(
+                          future: _consulta ??= _cargarUsuarios(),
                           builder: (context, snapshot) {
-                            // Customize what your widget looks like when it's loading.
-                            if (!snapshot.hasData) {
+                            if (snapshot.hasError) {
+                              return Center(
+                                child: TextButton(
+                                  onPressed: _actualizarUsuarios,
+                                  child: const Text(
+                                    'No se pudieron cargar los usuarios. Reintentar',
+                                  ),
+                                ),
+                              );
+                            }
+                            final resultado = snapshot.data;
+                            if (resultado == null) {
                               return UsuariosLoadingSkeleton(
                                 breadcrumb:
-                                    MenuWidget.breadcrumbEnBarraSuperior(context)
+                                    MenuWidget.breadcrumbEnBarraSuperior(
+                                            context)
                                         ? null
                                         : _buildBreadcrumb(context),
                                 isShortViewport: isShortViewport,
                               );
                             }
-                            List<VwListaUsuariosConServiciosRow>
-                                containerfiltroVwListaUsuariosConServiciosRowList =
-                                snapshot.data!;
+                            final pagina = resultado.pagina;
+                            final cargando = snapshot.connectionState !=
+                                ConnectionState.done;
 
                             return Container(
                               decoration: BoxDecoration(),
-                              child: FutureBuilder<
-                                  List<VwListaUsuariosConServiciosRow>>(
-                                future: VwListaUsuariosConServiciosTable()
-                                    .queryRows(
-                                  queryFn: (q) => q.eqOrNull(
-                                    'rol',
-                                    'usuario',
-                                  ),
-                                ),
-                                builder: (context, snapshot) {
-                                  // Customize what your widget looks like when it's loading.
-                                  if (!snapshot.hasData) {
-                                    return UsuariosLoadingSkeleton(
-                                      breadcrumb: MenuWidget
-                                              .breadcrumbEnBarraSuperior(
-                                                  context)
-                                          ? null
-                                          : _buildBreadcrumb(context),
-                                      isShortViewport: isShortViewport,
-                                    );
-                                  }
-                                  List<VwListaUsuariosConServiciosRow>
-                                      containerVwListaUsuariosConServiciosRowList =
-                                      snapshot.data!;
-                                  final usuariosParaMostrar = _usuariosParaTabla(
-                                    filtroBusqueda:
-                                        containerfiltroVwListaUsuariosConServiciosRowList,
-                                    todos:
-                                        containerVwListaUsuariosConServiciosRowList,
-                                  );
-                                  final tiposDocumento =
-                                      _tiposDocumentoDisponibles(
-                                    containerVwListaUsuariosConServiciosRowList,
-                                  );
-
+                              child: Builder(
+                                builder: (context) {
                                   return Container(
                                     decoration: BoxDecoration(),
                                     child: Padding(
@@ -924,7 +912,7 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                   builder: (context) =>
                                                       FFButtonWidget(
                                                     onPressed: () async {
-                                                      await showMapSafeDialog(
+                                                      final creado = await showMapSafeDialog<bool>(
                                                         context: context,
                                                         builder:
                                                             (dialogContext) {
@@ -957,6 +945,9 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                           );
                                                         },
                                                       );
+                                                      if (mounted && creado == true) {
+                                                        _actualizarUsuarios();
+                                                      }
                                                     },
                                                     text: '+ Nuevo usuario',
                                                     options: FFButtonOptions(
@@ -1026,8 +1017,8 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                 0.0),
                                             child: _buildUsersFilterBar(
                                               context,
-                                              total: usuariosParaMostrar.length,
-                                              tiposDocumento: tiposDocumento,
+                                              total: pagina.total,
+                                              tiposDocumento: resultado.tipos,
                                             ),
                                           ),
                                           Expanded(
@@ -1035,9 +1026,13 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                               padding: EdgeInsetsDirectional
                                                   .fromSTEB(
                                                       0.0,
-                                                      isShortViewport ? 8.0 : 20.0,
+                                                      isShortViewport
+                                                          ? 8.0
+                                                          : 20.0,
                                                       0.0,
-                                                      isShortViewport ? 8.0 : 16.0),
+                                                      isShortViewport
+                                                          ? 8.0
+                                                          : 16.0),
                                               child: Container(
                                                 decoration: BoxDecoration(),
                                                 child: Container(
@@ -1046,7 +1041,7 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                   child: Builder(
                                                     builder: (context) {
                                                       final users =
-                                                          usuariosParaMostrar;
+                                                          pagina.filas;
 
                                                       return FlutterFlowDataTable<
                                                           VwListaUsuariosConServiciosRow>(
@@ -1741,16 +1736,11 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                                                   DataCell(c))
                                                               .toList(),
                                                         ),
-                                                        paginated: true,
+                                                        paginated: false,
                                                         selectable: false,
-                                                        hidePaginator: false,
-                                                        showFirstLastButtons:
-                                                            false,
                                                         minWidth: 1450.0,
-                                                        width:
-                                                            double.infinity,
-                                                        height:
-                                                            double.infinity,
+                                                        width: double.infinity,
+                                                        height: double.infinity,
                                                         headingRowHeight: 56.0,
                                                         dataRowHeight: 68.0,
                                                         columnSpacing: 20.0,
@@ -1774,6 +1764,8 @@ class _UsuariosWidgetState extends State<UsuariosWidget> {
                                               ),
                                             ),
                                           ),
+                                          _buildPaginador(pagina,
+                                              cargando: cargando),
                                         ],
                                       ),
                                     ),

@@ -10,7 +10,6 @@ import '/flutter_flow/form_field_controller.dart';
 import '/web/menu/menu_widget.dart';
 import 'dart:ui';
 import '/index.dart';
-import 'dart:async';
 import 'usuarios_widget.dart' show UsuariosWidget;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -26,7 +25,6 @@ class UsuariosModel extends FlutterFlowModel<UsuariosWidget> {
   FocusNode? textFieldFocusNode;
   TextEditingController? textController;
   String? Function(BuildContext, String?)? textControllerValidator;
-  Completer<List<VwListaUsuariosConServiciosRow>>? requestCompleter;
   // State field(s) for DropDown widget.
   String? dropDownValue;
   FormFieldController<String>? dropDownValueController;
@@ -50,21 +48,5 @@ class UsuariosModel extends FlutterFlowModel<UsuariosWidget> {
     textController?.dispose();
 
     paginatedDataTableController.dispose();
-  }
-
-  /// Additional helper methods.
-  Future waitForRequestCompleted({
-    double minWait = 0,
-    double maxWait = double.infinity,
-  }) async {
-    final stopwatch = Stopwatch()..start();
-    while (true) {
-      await Future.delayed(Duration(milliseconds: 50));
-      final timeElapsed = stopwatch.elapsedMilliseconds;
-      final requestComplete = requestCompleter?.isCompleted ?? false;
-      if (timeElapsed > maxWait || (requestComplete && timeElapsed > minWait)) {
-        break;
-      }
-    }
   }
 }

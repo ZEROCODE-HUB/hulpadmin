@@ -469,7 +469,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
       }).toList();
     }
 
-    final orden = _model.dropDownOrdenValue ?? _recientesPrimero;
+    final orden = _model.dropDownOrdenValue ?? _ticketDescendente;
     if (orden == 'Ticket ascendente' || orden == _ticketDescendente) {
       final ticketsDescendente = orden == _ticketDescendente;
       final withTicket = list.where((e) => e.ticket != null).toList();
@@ -1425,7 +1425,7 @@ class _SolicitudesWidgetState extends State<SolicitudesWidget> {
                 FlutterFlowDropDown<String>(
                   controller: _model.dropDownOrdenValueController ??=
                       FormFieldController<String>(
-                    _model.dropDownOrdenValue ??= _recientesPrimero,
+                    _model.dropDownOrdenValue ??= _ticketDescendente,
                   ),
                   options: const [
                     _recientesPrimero,

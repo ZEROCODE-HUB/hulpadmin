@@ -2123,7 +2123,7 @@ void main() {
     Supabase.instance.client.realtime.reconnectTimer.reset();
   });
 
-  testWidgets('el buscador del encabezado filtra por ticket, cliente y proveedor',
+  testWidgets('ordena por ticket descendente al abrir y conserva la búsqueda',
       (tester) async {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -2131,6 +2131,7 @@ void main() {
     solicitudesParaBusqueda = [
       {
         ..._solicitud,
+        'fecha': '2026-10-27',
         'cliente_nombre_completo': 'Lucía  Méndez',
         'proveedor_nombre_completo': 'Andrés Gómez',
       },
@@ -2152,7 +2153,11 @@ void main() {
         tester.widget<SolicitudesDataTable>(find.byType(SolicitudesDataTable));
     expect(find.text('No se pudieron cargar las solicitudes.'), findsNothing);
     expect(campo, findsOneWidget);
-    expect(tabla().data, hasLength(12));
+    expect(find.text('Ticket descendente'), findsOneWidget);
+    expect(tabla().data.map((row) => row.ticket), [
+      for (var ticket = 1250; ticket >= 1240; ticket--) ticket,
+      1234,
+    ]);
     expect(find.text('Descargar Excel (12)'), findsOneWidget);
     final consultasIniciales = consultasDelBuscador;
     final paginator = tabla().controller.paginatorController;
